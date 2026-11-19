@@ -397,8 +397,18 @@ so the files list, diff, signs, thread buffer, and navigation work unchanged:
 - `init.reanchor()` moves right-side threads with their code when the file changes (an agent's edits):
   to the match of `anchor` nearest the saved line, or `isOutdated` when it's gone. It applies on load,
   before sending, and after a reply or resolve; the store keeps the original positions.
-- Refresh (`R`, and a turn ending) runs `init.reload_local()`: files, threads, and signs update in
-  place, keeping an open comment draft, the diff, and the cursor. Only a moved base reopens the diff.
+- Refresh (`R` in the files list, `gR` in a diff, and a turn ending) runs `init.reload_local()`: files,
+  threads, and signs update in place, keeping an open comment draft, the diff, and the cursor. Only a
+  moved base reopens the diff.
+- `autorefresh.lua` also calls it, with `only_if_changed`, on FocusGained, on entering a review window
+  from a non-review one (WinEnter/BufEnter, for terminals without focus reporting) and on BufWritePost
+  of a file under the repo root. `load_local` keeps the snapshot's tree oid in `local_info.tree`; a reload
+  whose tree, base oid, branch and arg match what is loaded returns before touching state, so nothing
+  redraws. The tree is still computed each time (`git add -A` into the temp index), which is the cost.
+  Events share one trailing 500 ms timer. A reload due in insert, replace or cmdline mode is held and
+  re-requested on InsertLeave/CmdlineLeave. The autocmds live in the `GHReviewAutoRefresh` group, created
+  by `set_scope` and deleted in `close_silently`; handlers also check `is_local_mode()` so a PR review is
+  never touched. Options: `auto_refresh = { focus, save }`.
 
 Every function that would reach GitHub branches on `state.is_local_mode()` at its top: thread
 create/reply/resolve, the viewed toggle, start/submit/discard review, refresh. Content fetches run
@@ -543,6 +553,7 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_scopes.lua`     | Local scopes against a temp repo: file lists, real-file diff, comments, store, viewed, scope switching, send |
 | `test_agent.lua`      | Message format, herdr candidates and paste, reviewr and clipboard fallbacks |
 | `test_turn.lua`       | Status folding, turn edges, snapshots, watcher, baseline ref precedence |
+| `test_autorefresh.lua` | Focus, window-entry and save reloads, debounce, unchanged skip, `gR`, options |
 | `test_stack_build.lua` | Generator on a Lua fixture repo: statuses, callers, dynamic edges, recursion, grouping, shared, limits, cache |
 | `test_stack_elixir.lua` | Elixir adapter (skipped without the parser): heads, arities, aliases, imports, captures, pipes, triples, test frames, data keys |
 | `test_pr_drafts.lua`  | Drafts with GraphQL stubbed: nothing sent on `:w`, reply drafts, reload, publish order and arguments, partial failure, upload-only, discard, `pr_drafts = false` |

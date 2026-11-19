@@ -568,6 +568,7 @@ local ACTIONS = {
   prev_frame   = { { "n", function() require("gh_review.stack.view").step(-1) end, "Previous changed frame" } },
   help         = { { "n", function() require("gh_review.help").open() end, "Show keys and commands" } },
   toggle_view  = { { "n", function() M.toggle_view() end, "Toggle side-by-side / unified" } },
+  refresh      = { { "n", function() require("gh_review").refresh_threads() end, "Refresh the review" } },
   next_hunk    = { { "n", function() jump_hunk(1) end, "Next change" } },
   prev_hunk    = { { "n", function() jump_hunk(-1) end, "Previous change" } },
   close        = { { "n", function() M.close_diff() end, "Close diff" } },

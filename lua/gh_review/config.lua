@@ -10,6 +10,10 @@ M.defaults = {
   -- Last-turn baseline: inside herdr, watch agents and snapshot when one starts
   -- working; refresh an open local review when its turn ends.
   turn = { watch = true, refresh_on_end = true },
+  -- Re-read an open local review (uncommitted, branch, last turn) when Neovim
+  -- regains focus or you move into it from another window, and when a file in
+  -- the repository is saved. PR reviews refresh only by hand: that hits GitHub.
+  auto_refresh = { focus = true, save = true },
   -- Stack view: call stacks from entry points down to the changed functions.
   stack = {
     notes = true,           -- virtual text on changed functions in the diff
@@ -60,6 +64,8 @@ M.defaults = {
       toggle_view       = "gu",
       next_hunk         = "]c",
       prev_hunk         = "[c",
+      -- Plain R is Replace mode, which the head pane's file needs.
+      refresh           = "gR",
     },
     files = {
       open          = "<CR>",
@@ -179,6 +185,26 @@ local function validate_turn(turn)
   return ok
 end
 
+local function validate_auto_refresh(auto_refresh)
+  if auto_refresh == nil then return true end
+  if type(auto_refresh) ~= "table" then
+    warn("auto_refresh must be a table")
+    return false
+  end
+
+  local ok = true
+  for key, value in pairs(auto_refresh) do
+    if key ~= "focus" and key ~= "save" then
+      warn(string.format("unknown auto_refresh option %q (expected focus or save)", key))
+      ok = false
+    elseif type(value) ~= "boolean" then
+      warn(string.format("auto_refresh.%s must be a boolean", key))
+      ok = false
+    end
+  end
+  return ok
+end
+
 local STACK_TYPES = {
   notes = "boolean", data_edges = "boolean", tests = "boolean",
   max_depth = "number", max_frames = "number", max_context_hops = "number",
@@ -245,10 +271,10 @@ function M.setup(opts)
 
   local ok = true
   for key in pairs(opts) do
-    if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "stack"
+    if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "auto_refresh" and key ~= "stack"
       and key ~= "files_position" and key ~= "files_view" and key ~= "files_size" and key ~= "diff_view" and key ~= "pr_drafts"
       and key ~= "diff_inline" and key ~= "diff_follow" then
-      warn(string.format("unknown option %q (expected fold, keymaps, turn, stack, diff_view, pr_drafts, files_position, files_view, or files_size)", key))
+      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, stack, diff_view, pr_drafts, files_position, files_view, or files_size)", key))
       ok = false
     end
   end
@@ -273,6 +299,7 @@ function M.setup(opts)
   if not validate_files(opts) then ok = false end
   if not validate_fold(opts.fold) then ok = false end
   if not validate_turn(opts.turn) then ok = false end
+  if not validate_auto_refresh(opts.auto_refresh) then ok = false end
   if not validate_keymaps(opts.keymaps) then ok = false end
   if not ok then return end
 

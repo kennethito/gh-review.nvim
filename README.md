@@ -54,6 +54,8 @@ require("gh_review").setup({
   fold = { enabled = true, level = 0 },
   -- Last-turn baseline: watch herdr agents; refresh an open turn review when a turn ends
   turn = { watch = true, refresh_on_end = true },
+  -- Re-read an open local review on focus or window entry, and when a repo file is saved
+  auto_refresh = { focus = true, save = true },
   stack = {
     notes = true,            -- stack marks as virtual text in the diff
     data_edges = true,       -- ◆ keys passed between changed functions
@@ -93,6 +95,7 @@ require("gh_review").setup({
       toggle_view       = "gu",
       next_hunk         = "]c",
       prev_hunk         = "[c",
+      refresh           = "gR",   -- plain R is Replace mode in the head pane
     },
     files = {
       open          = "<CR>",
@@ -226,6 +229,8 @@ Review your own working tree, or an agent's changes, the same way: no PR and no 
 
 **Last turn.** Inside herdr, gh-review watches the agents in the worktree while Neovim runs and snapshots the worktree when they start working (`refs/worktree/gh-review/turn-base`); when the turn ends, an open turn review refreshes. Otherwise it uses the newest baseline left by [herdr-reviewr](https://github.com/persiyanov/herdr-reviewr) or reviewr.nvim, or one you mark yourself with `:GHReviewTurn` before prompting.
 
+**Staying current.** An open local review (uncommitted, branch or last turn) re-reads git and comments by itself when Neovim regains focus, when you move into the review from a window outside it (for terminals that do not report focus), and when you save a file in the repository (`:w` in the head pane counts). Events within half a second share one reload; nothing is redrawn when the working tree has not changed; and a reload that comes due while you are in insert mode or the command line waits until you leave it. Switch either trigger off with `auto_refresh = { focus = false }` or `{ save = false }`. A PR review refreshes only with `R` or `gR`, since that asks GitHub.
+
 ### Unified view
 
 `gu` (in the diff or the files list) switches between side-by-side and unified, keeping the file and line; `diff_view = "unified"` makes it the default.
@@ -292,7 +297,7 @@ gF                      Jump to the file with LSP (checkout only)
 |-----------|--------------------------------------------|
 | `<CR>`    | Open the file’s side-by-side diff          |
 | `<Space>` | Toggle the file’s reviewed state (on a folder: every file under it) |
-| `R`       | Refresh review threads from GitHub (local scopes: re-read git and comments) |
+| `R`       | Refresh review threads from GitHub (local scopes: re-read git and comments, which also happens on its own, see below) |
 | `gf`      | Close the files list                       |
 | `q`       | Close the files list                       |
 | `S`       | Send comments to a coding agent            |
@@ -316,6 +321,7 @@ gF                      Jump to the file with LSP (checkout only)
 | `K`   | Preview the thread at cursor (floating window)        |
 | `gf`  | Toggle the files list                                 |
 | `gF`  | Go to file at cursor line (checkout only)              |
+| `gR`  | Refresh the review (same as `R` in the files list)     |
 | `q`   | Close the diff view                                   |
 
 ## Thread mappings

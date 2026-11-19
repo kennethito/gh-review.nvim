@@ -262,6 +262,8 @@ K                       Preview the thread at the cursor line in a floating
                         window.  Lighter than `gt` — no split, no reply
                         area.  Close with `q`, `<Esc>`, or |BufLeave|.
 gf                      Toggle the files list.
+gR                      Refresh the review, as R does in the files list.
+                        Plain R is Replace mode, so the diff uses gR.
 gF                      Go to the file at the cursor line (checkout workflow
                         only, right buffer only).  Closes the diff view and
                         opens the working-tree file with full LSP support.
@@ -472,6 +474,7 @@ Defaults, by surface: >lua
       toggle_view       = "gu",
       next_hunk         = "]c",
       prev_hunk         = "[c",
+      refresh           = "gR",
     },
     files = {
       open          = "<CR>",
@@ -529,6 +532,22 @@ TURN ~
 
 `watch` watches herdr agents for the last-turn baseline (|gh-review-turn|).
 `refresh_on_end` refreshes an open last-turn review when the turn ends.
+
+AUTO REFRESH ~
+                                                     *gh-review-auto-refresh*
+
+    auto_refresh = { focus = true, save = true }
+
+An open local review (uncommitted, branch, last turn) re-reads git and its
+comments without R.  `focus` does it when Neovim regains focus (|FocusGained|)
+and when you move into a review window from one outside the review, which
+covers terminals that do not report focus.  `save` does it when a file in the
+repository is written (|BufWritePost|), including the head pane of a diff.
+
+Events within 500 ms share one reload.  A reload that finds the working tree,
+base and branch unchanged redraws nothing.  It never runs in insert, replace
+or command-line mode; it waits until you leave.  A PR review is not refreshed
+this way, since that is a GitHub request: use R or gR.
 
 STACK AND LAYOUT ~
                                                         *gh-review-stack-opts*

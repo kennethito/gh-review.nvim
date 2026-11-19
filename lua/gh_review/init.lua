@@ -14,6 +14,7 @@ local local_store = require("gh_review.local_store")
 local turn = require("gh_review.turn")
 local agent = require("gh_review.agent")
 local send_panel = require("gh_review.send_panel")
+local autorefresh = require("gh_review.autorefresh")
 
 local M = {}
 
@@ -204,7 +205,9 @@ function M.reanchor(root, threads)
 end
 
 -- Build a local scope's state: files from git, threads from the branch's store.
-local function load_local(scope, arg)
+-- With `only_if_changed`, returns false and leaves the state alone when the
+-- working tree, base and branch are the ones already loaded.
+local function load_local(scope, arg, only_if_changed)
   local root = local_git.root()
   if not root then
     return nil, "Not in a git repository"
@@ -213,14 +216,28 @@ local function load_local(scope, arg)
   if not base then return nil, err end
 
   local files_list = {}
+  local snapshot = nil
   if base.oid then
-    local snapshot = local_git.snapshot(root)
+    snapshot = local_git.snapshot(root)
     if not snapshot then return nil, "Could not snapshot the working tree" end
+  end
+
+  local branch = local_git.branch(root)
+  if only_if_changed then
+    -- The tree object is a hash of every file, so the same one means the same
+    -- diff; the base and branch cover a commit, checkout or new baseline.
+    local loaded = state.get_local_info()
+    if loaded.root == root and loaded.tree == snapshot and loaded.branch == branch
+      and loaded.arg == arg and state.get_merge_base_oid() == (base.oid or "") then
+      return false
+    end
+  end
+
+  if snapshot then
     files_list = local_git.changed_files(root, base.oid, snapshot)
     if not files_list then return nil, "git diff failed against " .. base.label end
   end
 
-  local branch = local_git.branch(root)
   local store_path = local_store.path_for(root, branch)
   if not store_path then return nil, "Could not find the git directory" end
   local_store.load(store_path)
@@ -234,6 +251,7 @@ local function load_local(scope, arg)
     root = root,
     arg = arg,
     note = base.note,
+    tree = snapshot,
     viewed = local_store.viewed(scope),
   })
   state.set_threads(M.reanchor(root, local_store.threads_for(base.oid)))
@@ -245,19 +263,22 @@ end
 -- buffer, and the cursor stay where they are, so this is safe to run while the
 -- user is mid-comment (a turn ending). A moved base needs the diff reopened,
 -- which only happens when no comment is being written.
-function M.reload_local()
+-- With `opts.only_if_changed` (the automatic refreshes), a working tree that
+-- matches what is loaded redraws nothing.
+function M.reload_local(opts)
   if not state.is_local_mode() then return end
-  require("gh_review.stack.view").invalidate()
   local scope, info = state.get_scope(), state.get_local_info()
   local old_base = state.get_merge_base_oid()
   local files_bufnr, left, right = state.get_files_bufnr(), state.get_left_bufnr(), state.get_right_bufnr()
   local open_path = state.get_diff_path()
 
-  local ok, err = load_local(scope, info.arg)
+  local ok, err = load_local(scope, info.arg, opts and opts.only_if_changed)
+  if ok == false then return end
   if not ok then
     vim.notify("[gh-review] " .. err, vim.log.levels.ERROR)
     return
   end
+  require("gh_review.stack.view").invalidate()
   state.set_files_bufnr(files_bufnr)
   state.set_left_bufnr(left)
   state.set_right_bufnr(right)
@@ -318,6 +339,7 @@ function M.set_scope(scope, arg)
     vim.notify("[gh-review] " .. err, vim.log.levels.ERROR)
     return
   end
+  autorefresh.start()
   files.open()
   if files.mode() == "stack" then
     -- Rebuild for the new scope; the view redraws as the build progresses.
@@ -1109,6 +1131,7 @@ function M.close_silently()
     end
   end
 
+  autorefresh.stop()
   state.reset()
   local_store.reset()
   files.reset_mode()

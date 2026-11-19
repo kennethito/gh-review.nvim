@@ -138,7 +138,8 @@ function M.get_scope() return scope end
 function M.is_local_mode() return scope ~= "pr" end
 function M.get_local_info() return local_info end
 
--- Load a local scope. info: { scope, files, base_oid, base_label, branch, root, arg, viewed }
+-- Load a local scope. info: { scope, files, base_oid, base_label, branch, root, arg, viewed, tree }
+-- `tree` is the working-tree snapshot the files were read from.
 -- Files take the PR files' shape, so every renderer works unchanged.
 function M.set_local(info)
   scope = info.scope
@@ -148,6 +149,7 @@ function M.set_local(info)
     root = info.root,
     arg = info.arg,
     note = info.note,
+    tree = info.tree,
   }
   changed_files = info.files
   merge_base_oid = info.base_oid
