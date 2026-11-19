@@ -5,8 +5,12 @@ local api_mod = require("gh_review.api")
 local config = require("gh_review.config")
 local win = require("gh_review.win")
 local unified = require("gh_review.unified")
+local help = require("gh_review.help")
 
 local M = {}
+
+-- Winbar is a statusline expression: a literal % in a path must be doubled.
+local function esc(text) return (text:gsub("%%", "%%%%")) end
 
 -- The window showing the head pane, to notice jumps out of it (see follow).
 local right_winid = -1
@@ -765,10 +769,11 @@ local function show_diff(path, left_content, right_content, line, side)
   local left_winid = vim.fn.bufwinid(left_bufnr)
   local right_winid = vim.fn.bufwinid(right_bufnr)
   if left_winid ~= -1 then
-    vim.wo[left_winid].winbar = string.format(" %s · %s · base (%s)", label, path, base_short)
+    vim.wo[left_winid].winbar = string.format(" %s · %s · base (%s)", label, esc(path), base_short)
   end
   if right_winid ~= -1 then
-    vim.wo[right_winid].winbar = string.format(" %s · %s · %s", label, path, head_label)
+    vim.wo[right_winid].winbar = string.format(" %s · %s · %s", label, esc(path), head_label)
+      .. help.winbar_hint("diff")
   end
 
   -- Place signs for review threads, and the stack view's notes
@@ -843,7 +848,8 @@ function M.show_unified(path, left_bufnr, right_bufnr, line, side)
   end
 
   local label, head_label, base_short = winbar_labels()
-  vim.wo[winid].winbar = string.format(" %s · %s · unified: %s vs base (%s)", label, path, head_label, base_short)
+  vim.wo[winid].winbar = string.format(" %s · %s · unified: %s vs base (%s)", label, esc(path), head_label, base_short)
+    .. help.winbar_hint("diff")
 
   place_signs(path)
   require("gh_review.stack.view").place_notes(path, right_bufnr)

@@ -66,6 +66,21 @@ function M.lines()
   return lines
 end
 
+-- "g? help" for a surface, from its configured key; nil when that key is
+-- disabled (a non-string value), so there is nothing to point at.
+function M.hint(surface)
+  local lhs = config.options.keymaps[surface].help
+  if type(lhs) ~= "string" then return nil end
+  return lhs .. " help"
+end
+
+-- A winbar tail pointing at the help, greyed. Empty when the key is disabled.
+function M.winbar_hint(surface)
+  local hint = M.hint(surface)
+  if not hint then return "" end
+  return " %#Comment#· " .. hint:gsub("%%", "%%%%") .. "%*"
+end
+
 local open_win = nil
 local return_win = nil
 

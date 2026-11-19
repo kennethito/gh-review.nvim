@@ -282,7 +282,7 @@ The `K` keymap opens a floating window (`nvim_open_win` with `relative="cursor"`
 
 #### Winbar
 
-Both diff windows display a winbar showing `PR #N · path · base/head (short OID)`, providing persistent context about what’s being reviewed.
+Both diff windows display a winbar showing `PR #N · path · base/head (short OID)`, providing persistent context about what’s being reviewed. The head window's winbar also ends with a greyed `g? help` (the configured key; omitted when disabled).
 
 #### Keymaps
 
@@ -313,7 +313,7 @@ Thread on src/main.rs:42  [Active]
 alice (2025-01-15):
   Looks good
 
-── Reply below (Ctrl-S to submit, Ctrl-R to resolve, Ctrl-Q to cancel) ──
+── Reply below (Ctrl-S to submit, Ctrl-R to resolve, Ctrl-Q to cancel, g? help) ──
 
 ```
 

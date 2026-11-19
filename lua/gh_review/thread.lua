@@ -31,6 +31,8 @@ local function reply_separator()
       hints[#hints + 1] = string.format("%s to %s", key_hint(pair[1]), pair[2])
     end
   end
+  local help = require("gh_review.help").hint("thread")
+  if help then hints[#hints + 1] = help end
   if #hints == 0 then
     return "── Reply below ──"
   end

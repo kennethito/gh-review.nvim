@@ -121,6 +121,23 @@ h.run_test("Unified: one window on the real head file, nothing in diff mode", fu
   h.assert_match("unified", vim.wo[vim.fn.bufwinid(right)].winbar)
 end)
 
+h.run_test("Unified: the winbar points at the help unless its key is disabled", function()
+  local winbar = vim.wo[vim.fn.bufwinid(state.get_right_bufnr())].winbar
+  h.assert_match("%%#Comment#· g%? help%%%*$", winbar)
+
+  config.setup({ turn = { watch = false }, diff_view = "unified", keymaps = { diff = { help = false } } })
+  diff.open("a.txt")
+  repo.wait_for(function()
+    local w = vim.fn.bufwinid(state.get_right_bufnr())
+    return w ~= -1 and vim.wo[w].winbar:find("unified", 1, true) and not vim.wo[w].winbar:find("help", 1, true)
+  end, "the unified view to reopen without the hint")
+  winbar = vim.wo[vim.fn.bufwinid(state.get_right_bufnr())].winbar
+  h.assert_true(winbar:find("help", 1, true) == nil, "disabled key leaves the hint out")
+  config.setup({ turn = { watch = false }, diff_view = "unified" })
+  diff.open("a.txt")
+  wait_unified()
+end)
+
 h.run_test("Unified: added lines are highlighted and removed lines drawn above them", function()
   local right = state.get_right_bufnr()
   local added, removed, changed_chars = {}, {}, 0

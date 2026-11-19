@@ -272,7 +272,8 @@ end
 function M.key_hint()
   local keys = config.options.keymaps.files
   local parts = {}
-  if type(keys.help) == "string" then parts[#parts + 1] = keys.help .. " help" end
+  local help = require("gh_review.help").hint("files")
+  if help then parts[#parts + 1] = help end
   if type(keys.toggle_stack) == "string" then
     parts[#parts + 1] = keys.toggle_stack .. (mode == "stack" and " file list" or " stack view")
   end

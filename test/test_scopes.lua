@@ -78,6 +78,26 @@ h.run_test("Diff opens the real file on the right and the base on the left", fun
   h.assert_equal("four", left_lines[4], "left shows HEAD's content")
 end)
 
+h.run_test("Only the head pane's winbar points at the help, and the key can be disabled", function()
+  local function bars()
+    return vim.wo[vim.fn.bufwinid(state.get_left_bufnr())].winbar, vim.wo[vim.fn.bufwinid(state.get_right_bufnr())].winbar
+  end
+  local left, right = bars()
+  h.assert_match("%%#Comment#· g%? help%%%*$", right)
+  h.assert_true(left:find("help", 1, true) == nil, "left pane stays short")
+
+  local config = require("gh_review.config")
+  config.setup({ keymaps = { diff = { help = false } } })
+  diff.open("a.txt")
+  repo.wait_for(function()
+    local lw, rw = vim.fn.bufwinid(state.get_left_bufnr()), vim.fn.bufwinid(state.get_right_bufnr())
+    return lw ~= -1 and rw ~= -1 and not vim.wo[rw].winbar:find("help", 1, true)
+  end, "the diff to reopen without the hint")
+  _, right = bars()
+  h.assert_true(right:find("help", 1, true) == nil, "disabled key leaves the hint out")
+  config.reset()
+end)
+
 h.run_test("A comment saves to the branch store with the lines it covers", function()
   thread.open_new("a.txt", 4, 4, "RIGHT")
   local bufnr = state.get_thread_bufnr()
