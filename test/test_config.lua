@@ -351,4 +351,28 @@ h.run_test("Config: stack and files-list options merge and validate", function()
   config.reset()
 end)
 
+h.run_test("Config: commits.limit merges and validates", function()
+  config.reset()
+  h.assert_equal(100, config.options.commits.limit)
+  h.assert_equal("c", config.options.keymaps.files.scope_commit)
+  h.assert_equal(false, config.options.keymaps.diff.scope_commit)
+
+  config.setup({ commits = { limit = 25 } })
+  h.assert_equal(25, config.options.commits.limit)
+
+  config.reset()
+  for _, bad in ipairs({ { limit = "all" }, { limit = 0 }, { limit = 2.5 }, { limit = -3 }, { depth = 5 } }) do
+    local messages = capture_notify(function() config.setup({ commits = bad }) end)
+    h.assert_equal(1, #messages, vim.inspect(bad))
+    h.assert_equal(100, config.options.commits.limit, "an invalid call is rejected whole")
+  end
+  local messages = capture_notify(function() config.setup({ commits = 50 }) end)
+  h.assert_match("commits must be a table", messages[1])
+
+  config.setup({ keymaps = { files = { scope_commit = "C" }, diff = { scope_commit = "<leader>c" } } })
+  h.assert_equal("C", config.options.keymaps.files.scope_commit)
+  h.assert_equal("<leader>c", config.options.keymaps.diff.scope_commit)
+  config.reset()
+end)
+
 h.write_results("/tmp/gh_review_test_config.txt")

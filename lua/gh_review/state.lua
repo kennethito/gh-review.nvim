@@ -66,7 +66,8 @@ local diff_path = ""
 local is_local_checkout = false
 
 -- Review scope: "pr", or a local scope ("branch", "uncommitted", "turn") that
--- diffs the working tree against a git base with no PR behind it.
+-- diffs the working tree against a git base with no PR behind it, or "commit",
+-- which diffs one commit (or a range) read from git.
 local scope = "pr"
 -- Local scope details: the base as the user named it, the branch, repo root,
 -- and the argument the scope was opened with (to reload it on refresh).
@@ -136,10 +137,17 @@ function M.set_saved_win_opts(opts) saved_win_opts = opts end
 
 function M.get_scope() return scope end
 function M.is_local_mode() return scope ~= "pr" end
+-- A local scope whose head is the working tree, which changes under the
+-- review: the commit scope's head is fixed in git.
+function M.is_working_tree() return scope ~= "pr" and scope ~= "commit" end
 function M.get_local_info() return local_info end
 
--- Load a local scope. info: { scope, files, base_oid, base_label, branch, root, arg, viewed, tree }
+-- Load a local scope. info: { scope, files, base_oid, base_label, branch, root, arg, viewed, tree,
+-- viewed_key, head_oid, commit }
 -- `tree` is the working-tree snapshot the files were read from.
+-- `head_oid` and `commit` (see local_git.resolve_commit) are given only by the
+-- commit scope, whose head is read from git instead of the working tree.
+-- `viewed_key` names the viewed marks in the store (the scope when absent).
 -- Files take the PR files' shape, so every renderer works unchanged.
 function M.set_local(info)
   scope = info.scope
@@ -150,11 +158,15 @@ function M.set_local(info)
     arg = info.arg,
     note = info.note,
     tree = info.tree,
+    commit = info.commit,
+    viewed_key = info.viewed_key,
   }
   changed_files = info.files
   merge_base_oid = info.base_oid
   base_oid = info.base_oid
-  is_local_checkout = true
+  -- Set both every time, so leaving a commit for another scope clears them.
+  head_oid = info.head_oid or ""
+  is_local_checkout = info.head_oid == nil
   checked_files = {}
   for path in pairs(info.viewed or {}) do
     checked_files[path] = true

@@ -1,7 +1,8 @@
 -- Keep an open local review (uncommitted, branch, last turn) current without
 -- pressing R: reload when Neovim regains focus, when you move into the review
 -- from another window, and when a file in the repository is saved. A PR review
--- is never refreshed here, since that is a GitHub request.
+-- is never refreshed here, since that is a GitHub request, and neither is a
+-- commit review, whose head is fixed in git (R re-reads the ref).
 
 local state = require("gh_review.state")
 local config = require("gh_review.config")
@@ -32,7 +33,7 @@ end
 
 local function run()
   timer = nil
-  if not state.is_local_mode() then return end
+  if not state.is_working_tree() then return end
   if busy() then
     pending = true
     return
@@ -51,7 +52,7 @@ end
 
 -- Ask for a reload; any number of requests inside the delay make one.
 local function request()
-  if timer or running or not state.is_local_mode() then return end
+  if timer or running or not state.is_working_tree() then return end
   timer = vim.defer_fn(run, M.delay)
 end
 

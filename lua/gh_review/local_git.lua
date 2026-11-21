@@ -1,4 +1,4 @@
--- Git queries for local review scopes (branch, uncommitted, last turn).
+-- Git queries for local review scopes (branch, uncommitted, last turn, commit).
 
 local M = {}
 
@@ -37,6 +37,79 @@ end
 
 function M.head(root)
   return M.rev_parse(root, "HEAD")
+end
+
+-- A ref's full commit sha (a tag is followed to its commit), or nil. A ref
+-- starting with "-" is refused so it can never be read as a git option.
+function M.commit_sha(root, ref)
+  if ref == "" or ref:sub(1, 1) == "-" then return nil end
+  return line(root, { "rev-parse", "--verify", "--quiet", ref .. "^{commit}" })
+end
+
+-- What a commit scope's argument names, as full shas:
+--   { kind = "commit" | "range", arg, base, head, display, count, subject, author, date, key }
+-- A single ref reviews that commit against its first parent (git's empty tree
+-- for a root commit, so a merge commit shows what it brought in on top of its
+-- first parent). "A..B" compares B with A itself, the way `git diff A B` does;
+-- "A...B" compares B with the merge base of A and B, the way GitHub shows a
+-- branch. A missing side means HEAD. "A..B" also takes git's empty tree as A
+-- (what the commit list builds when its oldest selected commit is a root
+-- commit). `key` names the compared pair, so comments and viewed marks belong
+-- to one diff and never leak to another.
+function M.resolve_commit(root, arg)
+  arg = vim.trim(arg or "")
+  if arg == "" then return nil, "No commit given" end
+  local result = { arg = arg }
+  local left, dots, right = arg:match("^(.-)(%.%.%.?)(.*)$")
+  if dots then
+    local from_empty = dots == ".." and left == M.EMPTY_TREE
+    local a = from_empty and M.EMPTY_TREE or M.commit_sha(root, left ~= "" and left or "HEAD")
+    if not a then return nil, "Unknown revision: " .. left end
+    local b = M.commit_sha(root, right ~= "" and right or "HEAD")
+    if not b then return nil, "Unknown revision: " .. right end
+    result.kind = "range"
+    result.head = b
+    result.base = a
+    if dots == "..." then
+      result.base = line(root, { "merge-base", a, b })
+      if not result.base then return nil, "No merge base between " .. left .. " and " .. right end
+    end
+    result.root_commit = from_empty or nil
+    result.display = (from_empty and "empty tree" or a:sub(1, 7)) .. dots .. b:sub(1, 7)
+    result.count = tonumber(line(root, { "rev-list", "--count", result.base .. ".." .. b })) or 0
+  else
+    local head = M.commit_sha(root, arg)
+    if not head then return nil, "Unknown commit: " .. arg end
+    result.kind = "commit"
+    result.head = head
+    result.base = M.commit_sha(root, head .. "^")
+    result.root_commit = result.base == nil
+    result.base = result.base or M.EMPTY_TREE
+    result.count = 1
+  end
+  result.key = result.base .. ".." .. result.head
+  local ok, out = M.git(root, { "log", "-1", "--date=short", "--format=%s%x1f%an%x1f%ad", result.head })
+  if ok then
+    result.subject, result.author, result.date = unpack(vim.split(vim.trim(out), "\31", { plain = true }))
+  end
+  result.subject = result.subject or ""
+  return result
+end
+
+-- Recent commits of `ref` (default HEAD), newest first:
+-- { sha, short, subject, author, date } with a relative date. Nil and git's
+-- complaint when it cannot be read (no commits yet).
+function M.recent_commits(root, limit, ref)
+  local ok, out, err = M.git(root, { "log", "-n", tostring(limit), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cr", ref or "HEAD" })
+  if not ok then return nil, vim.trim(err) end
+  local commits = {}
+  for entry in vim.gsplit(out, "\n", { plain = true }) do
+    local sha, short, subject, author, date = unpack(vim.split(entry, "\31", { plain = true }))
+    if sha and sha ~= "" then
+      commits[#commits + 1] = { sha = sha, short = short, subject = subject or "", author = author or "", date = date or "" }
+    end
+  end
+  return commits
 end
 
 -- The branch scope's default base: origin's default branch, else main or master.

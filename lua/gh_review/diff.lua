@@ -74,6 +74,78 @@ function M.view_mode()
   return view_mode or config.options.diff_view
 end
 
+-- ------- Side-by-side colours -------
+--
+-- Vim gives a changed line DiffChange and its changed part DiffText in both
+-- panes, so neither side reads as old or new. While a split diff is open, each
+-- pane's 'winhighlight' maps them to its side's colours: removed (base) or
+-- added (head). Window-local, set only for the buffer in the window, and put
+-- back when the diff closes or the view changes: the head pane is often the
+-- user's own window on the real file.
+
+local PANE_HL = {
+  base = { DiffChange = "GHReviewLineDelete", DiffText = "GHReviewWordDelete", DiffTextAdd = "GHReviewWordDelete" },
+  head = { DiffChange = "GHReviewLineAdd", DiffText = "GHReviewWordAdd", DiffTextAdd = "GHReviewWordAdd" },
+}
+local OUR_HL = {
+  GHReviewLineAdd = true, GHReviewLineDelete = true, GHReviewWordAdd = true, GHReviewWordDelete = true,
+}
+
+-- Window -> its 'winhighlight' before the mapping went on.
+local saved_winhl = {}
+
+local function set_winhl(winid, value)
+  vim.api.nvim_set_option_value("winhighlight", value, { win = winid, scope = "local" })
+end
+
+local function winhl_entries(value)
+  local entries = {}
+  for item in value:gmatch("[^,]+") do entries[#entries + 1] = item end
+  return entries
+end
+
+-- Map a split pane's diff colours to `side` ("base" or "head"), keeping the
+-- window's own entries; an entry the window already has for a group wins.
+function M.apply_pane_hl(winid, side)
+  if winid == -1 or not vim.api.nvim_win_is_valid(winid) then return end
+  if saved_winhl[winid] == nil then saved_winhl[winid] = vim.wo[winid].winhighlight end
+  local entries, taken = winhl_entries(saved_winhl[winid]), {}
+  for _, item in ipairs(entries) do taken[item:match("^([^:]+)")] = true end
+  for _, from in ipairs({ "DiffChange", "DiffText", "DiffTextAdd" }) do
+    if not taken[from] and vim.fn.hlexists(from) == 1 then
+      entries[#entries + 1] = from .. ":" .. PANE_HL[side][from]
+    end
+  end
+  set_winhl(winid, table.concat(entries, ","))
+end
+
+-- Put back every pane's own 'winhighlight'.
+function M.restore_pane_hl()
+  for winid, value in pairs(saved_winhl) do
+    if vim.api.nvim_win_is_valid(winid) then set_winhl(winid, value) end
+  end
+  saved_winhl = {}
+end
+
+-- Vim keeps a window's local options per buffer, saved when the buffer leaves
+-- the window and reused when it comes back. A jump out of the head pane (gd,
+-- :e) saves the mapping with the old buffer before we can take it off, so
+-- strip it from any buffer that comes back into a window no diff is using.
+vim.api.nvim_create_autocmd("BufWinEnter", {
+  group = vim.api.nvim_create_augroup("gh_review_pane_hl", { clear = true }),
+  callback = function()
+    local winid = vim.api.nvim_get_current_win()
+    if saved_winhl[winid] ~= nil then return end
+    local value = vim.wo[winid].winhighlight
+    if not value:find("GHReview", 1, true) then return end
+    local kept = {}
+    for _, item in ipairs(winhl_entries(value)) do
+      if not OUR_HL[item:match(":(.*)$") or ""] then kept[#kept + 1] = item end
+    end
+    set_winhl(winid, table.concat(kept, ","))
+  end,
+})
+
 -- The hunks of the unified view on the head pane, or nil in a split view.
 local function unified_hunks()
   local rbuf = state.get_right_bufnr()
@@ -577,6 +649,7 @@ local ACTIONS = {
   scope_branch      = { { "n", function() require("gh_review").set_scope("branch") end, "Scope: branch" } },
   scope_uncommitted = { { "n", function() require("gh_review").set_scope("uncommitted") end, "Scope: uncommitted" } },
   scope_turn        = { { "n", function() require("gh_review").set_scope("turn") end, "Scope: last turn" } },
+  scope_commit      = { { "n", function() require("gh_review").pick_commit() end, "Scope: pick a commit or range" } },
 }
 
 local function setup_diff_buffer(bufnr, name, path, content, real_file)
@@ -658,9 +731,30 @@ function M.sync_highlighting(left_bufnr, right_bufnr)
   pcall(vim.treesitter.start, left_bufnr, parser:lang())
 end
 
+-- The winbar's words: what the review is, what the head pane shows, and the
+-- base's short sha.
+local function winbar_labels()
+  local base_short = state.get_merge_base_oid()
+  if base_short == "" then base_short = state.get_base_oid() end
+  base_short = base_short:sub(1, 7)
+  if state.is_local_mode() then
+    local commit = state.get_local_info().commit
+    if commit then
+      return commit.kind == "range" and "commits" or "commit", string.format("at %s", commit.head:sub(1, 7)), base_short
+    end
+    return state.get_scope(), "working tree", base_short
+  end
+  return string.format("PR #%d", state.get_pr_number()),
+    string.format("head (%s)", state.get_head_oid():sub(1, 7)), base_short
+end
+
 local function show_diff(path, left_content, right_content, line, side)
   local left_name = "gh-review://LEFT/" .. path
   local right_name = "gh-review://RIGHT/" .. path
+
+  -- Before the head pane's buffer can change: Vim saves its window options
+  -- with it.
+  M.restore_pane_hl()
 
   -- Clean up existing left diff window, or the unshown base buffer of a
   -- unified view
@@ -756,17 +850,7 @@ local function show_diff(path, left_content, right_content, line, side)
   apply_fold()
 
   -- Set winbar on both diff windows
-  local base_short = state.get_merge_base_oid()
-  if base_short == "" then base_short = state.get_base_oid() end
-  base_short = base_short:sub(1, 7)
-  local label, head_label
-  if state.is_local_mode() then
-    label = state.get_scope()
-    head_label = "working tree"
-  else
-    label = string.format("PR #%d", state.get_pr_number())
-    head_label = string.format("head (%s)", state.get_head_oid():sub(1, 7))
-  end
+  local label, head_label, base_short = winbar_labels()
   local left_winid = vim.fn.bufwinid(left_bufnr)
   local right_winid = vim.fn.bufwinid(right_bufnr)
   if left_winid ~= -1 then
@@ -776,6 +860,8 @@ local function show_diff(path, left_content, right_content, line, side)
     vim.wo[right_winid].winbar = string.format(" %s · %s · %s", label, esc(path), head_label)
       .. help.winbar_hint("diff")
   end
+  M.apply_pane_hl(left_winid, "base")
+  M.apply_pane_hl(right_winid, "head")
 
   -- Place signs for review threads, and the stack view's notes
   place_signs(path)
@@ -819,21 +905,11 @@ local function show_diff(path, left_content, right_content, line, side)
   end, 50)
 end
 
-local function winbar_labels()
-  local base_short = state.get_merge_base_oid()
-  if base_short == "" then base_short = state.get_base_oid() end
-  base_short = base_short:sub(1, 7)
-  if state.is_local_mode() then
-    return state.get_scope(), "working tree", base_short
-  end
-  return string.format("PR #%d", state.get_pr_number()),
-    string.format("head (%s)", state.get_head_oid():sub(1, 7)), base_short
-end
-
 -- One window: the head file with the diff drawn on it (see unified.lua).
 function M.show_unified(path, left_bufnr, right_bufnr, line, side)
   local winid = vim.fn.bufwinid(right_bufnr)
   vim.fn.win_gotoid(winid)
+  M.restore_pane_hl()
   vim.wo.diff = false
   vim.wo.wrap = true
   restore_inline()
@@ -1015,6 +1091,10 @@ function M.open(path, opts)
 end
 
 function M.goto_file()
+  if state.get_scope() == "commit" then
+    print("gF is not available when reviewing a commit: the head pane is the file as that commit has it")
+    return
+  end
   if not state.is_local_checkout() then
     print("gF requires a local checkout review")
     return
@@ -1065,6 +1145,7 @@ end
 function M.close_diff()
   local left = state.get_left_bufnr()
   local right = state.get_right_bufnr()
+  M.restore_pane_hl()
 
   -- Clear guard flags before closing so the fold guard doesn't interfere
   if left ~= -1 and vim.fn.bufexists(left) == 1 then

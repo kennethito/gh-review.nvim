@@ -113,6 +113,7 @@ function M.title()
     return string.format("%s: %s", pr_url, state.get_pr_title())
   end
   local info = state.get_local_info()
+  if info.commit then return require("gh_review.commits").title(info.commit) end
   return string.format("%s · %s vs %s (%s)", SCOPE_NAMES[state.get_scope()] or state.get_scope(),
     info.branch or "", info.base_label or "", state.get_merge_base_oid():sub(1, 7))
 end
@@ -382,7 +383,8 @@ local function set_checked(paths, checked)
 
   if state.is_local_mode() then
     for _, path in ipairs(changed) do
-      require("gh_review.local_store").set_viewed(state.get_scope(), path, checked)
+      -- A commit's marks belong to that commit; the others are kept per scope.
+      require("gh_review.local_store").set_viewed(state.get_local_info().viewed_key or state.get_scope(), path, checked)
     end
     return
   end
@@ -599,6 +601,7 @@ local ACTIONS = {
   scope_branch      = { { "n", function() require("gh_review").set_scope("branch") end, "Scope: branch" } },
   scope_uncommitted = { { "n", function() require("gh_review").set_scope("uncommitted") end, "Scope: uncommitted" } },
   scope_turn        = { { "n", function() require("gh_review").set_scope("turn") end, "Scope: last turn" } },
+  scope_commit      = { { "n", function() require("gh_review").pick_commit() end, "Scope: pick a commit or range" } },
   toggle_stack      = { { "n", function() M.toggle_stack() end, "Toggle stack view" } },
   toggle_fold       = { { "n", function() vim.cmd("silent! normal! za") end, "Fold or unfold a frame or folder" } },
   toggle_tree       = { { "n", function() M.toggle_tree() end, "Toggle flat list / folder tree" } },

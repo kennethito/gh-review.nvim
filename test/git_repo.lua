@@ -45,6 +45,53 @@ function M.feature_repo()
   return dir
 end
 
+-- A repo with a history to review commit by commit, HEAD on `main`:
+--   c1 initial          a.txt, b.txt, c.txt added (the root commit)
+--   c2 edit a, add d    a.txt line 2 -> TWO, d.txt added
+--   c3 rename c, del b  c.txt -> e.txt, b.txt deleted
+--   c4 edit a again     a.txt line 4 -> FOUR
+--   s1 side feature     f.txt added, on `side`, branched from c2
+--   m  merge side       a no-ff merge of `side` into main (first parent c4)
+-- Returns the repo dir and the shas by those names.
+function M.commits_repo()
+  local dir = vim.fn.resolve(vim.fn.tempname())
+  vim.fn.mkdir(dir, "p")
+  M.git(dir, { "init", "-q", "-b", "main" })
+  M.git(dir, { "config", "user.email", "test@example.com" })
+  M.git(dir, { "config", "user.name", "Test" })
+  M.git(dir, { "config", "commit.gpgsign", "false" })
+  local shas = {}
+  local function commit(name, message)
+    M.git(dir, { "add", "-A" })
+    M.git(dir, { "commit", "-q", "-m", message })
+    shas[name] = M.git(dir, { "rev-parse", "HEAD" })
+  end
+
+  M.write(dir, "a.txt", { "one", "two", "three", "four", "five" })
+  M.write(dir, "b.txt", { "bee" })
+  M.write(dir, "c.txt", { "sea", "shells", "by", "the", "shore" })
+  commit("c1", "initial")
+
+  M.write(dir, "a.txt", { "one", "TWO", "three", "four", "five" })
+  M.write(dir, "d.txt", { "delta" })
+  commit("c2", "edit a, add d")
+
+  M.git(dir, { "mv", "c.txt", "e.txt" })
+  M.git(dir, { "rm", "-q", "b.txt" })
+  commit("c3", "rename c, delete b")
+
+  M.write(dir, "a.txt", { "one", "TWO", "three", "FOUR", "five" })
+  commit("c4", "edit a again")
+
+  M.git(dir, { "checkout", "-q", "-b", "side", shas.c2 })
+  M.write(dir, "f.txt", { "side" })
+  commit("s1", "side feature")
+  M.git(dir, { "checkout", "-q", "main" })
+  M.git(dir, { "merge", "-q", "--no-ff", "-m", "merge side", "side" })
+  shas.m = M.git(dir, { "rev-parse", "HEAD" })
+  return dir, shas
+end
+
 -- Wait for an async condition (git content fetches) or fail.
 function M.wait_for(cond, what)
   if not vim.wait(5000, cond, 20) then

@@ -11,21 +11,34 @@ if vim.fn.has("nvim-0.10") ~= 1 then
 end
 
 -- Commands
-local SCOPES = { "pr", "branch", "uncommitted", "turn" }
+local SCOPES = { "pr", "branch", "uncommitted", "turn", "commit" }
+
+local function starts_with(lead)
+  return function(s) return s:find(lead, 1, true) == 1 end
+end
 
 local function complete_scope(arg_lead, cmd_line)
-  -- Only the first argument is a scope; later ones are a base or PR.
-  if select(2, cmd_line:gsub("%s+", "")) > 1 then return {} end
-  return vim.tbl_filter(function(s) return s:find(arg_lead, 1, true) == 1 end, SCOPES)
+  -- The first argument is a scope; after "commit" comes a ref, offered as
+  -- recent short shas. Any other scope's argument (a base, a PR) is free text.
+  local words = vim.split(vim.trim(cmd_line), "%s+")
+  -- How many words (the command included) are complete before the one being typed.
+  local done = #words - (cmd_line:find("%s$") and 0 or 1)
+  if done == 1 then
+    return vim.tbl_filter(starts_with(arg_lead), SCOPES)
+  end
+  if done == 2 and words[2] == "commit" then
+    return vim.tbl_filter(starts_with(arg_lead), require("gh_review.commits").recent_shas(30))
+  end
+  return {}
 end
 
 vim.api.nvim_create_user_command("GHReview", function(opts)
   require("gh_review").open(opts.args)
-end, { nargs = "*", complete = complete_scope, desc = "Open a review: [PR number|url] or branch [base] | uncommitted | turn" })
+end, { nargs = "*", complete = complete_scope, desc = "Open a review: [PR number|url] or branch [base] | uncommitted | turn | commit [ref]" })
 
 vim.api.nvim_create_user_command("GHReviewScope", function(opts)
   require("gh_review").set_scope(opts.fargs[1], opts.fargs[2])
-end, { nargs = "+", complete = complete_scope, desc = "Switch scope: pr | branch [base] | uncommitted | turn" })
+end, { nargs = "+", complete = complete_scope, desc = "Switch scope: pr | branch [base] | uncommitted | turn | commit [ref]" })
 
 vim.api.nvim_create_user_command("GHReviewSend", function()
   require("gh_review").send()
@@ -71,6 +84,8 @@ vim.api.nvim_set_hl(0, "GHReviewThreadAgent", { default = true, ctermfg = "Magen
 vim.api.nvim_set_hl(0, "GHReviewVirtText", { default = true, ctermfg = "Gray", fg = "#8b949e", italic = true })
 -- Files list: folder rows in the tree layout
 vim.api.nvim_set_hl(0, "GHReviewFilesDir", { default = true, link = "Directory" })
+-- The commit list's lines that the open commit review covers.
+vim.api.nvim_set_hl(0, "GHReviewCommitsCurrent", { default = true, link = "DiffChange" })
 -- Stack view
 vim.api.nvim_set_hl(0, "GHReviewStackNew", { default = true, ctermfg = "Green", fg = "#3fb950" })
 vim.api.nvim_set_hl(0, "GHReviewStackChanged", { default = true, ctermfg = "Yellow", fg = "#d29922" })
@@ -82,36 +97,76 @@ vim.api.nvim_set_hl(0, "GHReviewStackDynamic", { default = true, ctermfg = "Cyan
 vim.api.nvim_set_hl(0, "GHReviewStackData", { default = true, ctermfg = "Magenta", fg = "#bc8cff" })
 vim.api.nvim_set_hl(0, "GHReviewStackShared", { default = true, ctermfg = "Red", fg = "#ff7b72", bold = true })
 
--- The cursor line on an added line in the unified view: the colour scheme's
--- DiffAdd background pushed 15% away from the text colour (linear
--- extrapolation), so it stays distinct from the added lines around it, darkens
--- in dark schemes and lightens in light ones, and dim text (comments, doc
--- strings) gets more contrast on the cursor line, not less. Recomputed when
--- the colour scheme changes; a user-defined GHReviewUnifiedCursorLine wins.
-local function unified_cursor_hl()
-  local existing = vim.api.nvim_get_hl(0, { name = "GHReviewUnifiedCursorLine", create = false })
-  if next(existing) and not existing.default then return end
-  local add = vim.api.nvim_get_hl(0, { name = "DiffAdd", link = false })
-  local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
-  if not (add.bg and normal.fg) then
-    vim.api.nvim_set_hl(0, "GHReviewUnifiedCursorLine", { default = true, link = "Visual" })
-    return
+-- Colours derived from the colour scheme, recomputed when it changes.
+
+-- `a` moved towards `b` by `t` per RGB channel (t > 1 goes past `b`, t < 0
+-- away from it), each channel clamped to 0-255.
+local function mix(a, b, t)
+  local out = 0
+  for shift = 16, 0, -8 do
+    local x, y = bit.band(bit.rshift(a, shift), 0xff), bit.band(bit.rshift(b, shift), 0xff)
+    local v = math.max(0, math.min(255, math.floor(x + (y - x) * t + 0.5)))
+    out = out + bit.lshift(v, shift)
   end
-  local function mix(a, b, t)
-    local out = 0
-    for shift = 16, 0, -8 do
-      local x, y = bit.band(bit.rshift(a, shift), 0xff), bit.band(bit.rshift(b, shift), 0xff)
-      local v = math.max(0, math.min(255, math.floor(x + (y - x) * t + 0.5)))
-      out = out + bit.lshift(v, shift)
-    end
-    return out
-  end
-  vim.api.nvim_set_hl(0, "GHReviewUnifiedCursorLine", { default = true, bg = mix(add.bg, normal.fg, -0.15) })
+  return out
 end
-unified_cursor_hl()
+
+local function get_hl(name)
+  return vim.api.nvim_get_hl(0, { name = name, link = false })
+end
+
+-- What derive last set each group to.
+local derived = {}
+
+-- Define one of our groups as a default, replacing what it set for the previous
+-- colour scheme, unless the user defined the group themselves, which always
+-- wins. Ours is told apart by its value: Neovim drops the `default` flag from
+-- every group whenever Normal is set, so the flag can't say.
+local function derive(name, spec)
+  local existing = vim.api.nvim_get_hl(0, { name = name, create = false })
+  local last = derived[name]
+  local ours = not next(existing) or existing.default
+    or (last and existing.link == last.link and existing.bg == last.bg)
+  if not ours then return end
+  derived[name] = spec
+  vim.api.nvim_set_hl(0, name, vim.tbl_extend("force", spec, { default = true, force = true }))
+end
+
+local function derived_highlights()
+  local normal, add, delete = get_hl("Normal"), get_hl("DiffAdd"), get_hl("DiffDelete")
+
+  -- The cursor line on an added line in the unified view: the colour scheme's
+  -- DiffAdd background pushed 15% away from the text colour (linear
+  -- extrapolation), so it stays distinct from the added lines around it,
+  -- darkens in dark schemes and lightens in light ones, and dim text (comments,
+  -- doc strings) gets more contrast on the cursor line, not less.
+  if add.bg and normal.fg then
+    derive("GHReviewUnifiedCursorLine", { bg = mix(add.bg, normal.fg, -0.15) })
+  else
+    derive("GHReviewUnifiedCursorLine", { link = "Visual" })
+  end
+
+  -- The changed words of a changed line, GitHub style: the line's own colour
+  -- made 2.2 times as strong (its distance from the Normal background), so
+  -- words stand out on added and removed lines alike and keep their side's
+  -- hue. DiffText, which most schemes make one blue for both sides, is the
+  -- fallback when the scheme leaves the colours out.
+  local function word(line_bg)
+    if normal.bg and line_bg then return { bg = mix(normal.bg, line_bg, 2.2) } end
+    return { link = "DiffText" }
+  end
+  derive("GHReviewWordAdd", word(add.bg))
+  derive("GHReviewWordDelete", word(delete.bg))
+
+  -- Whole changed lines in the side-by-side view: new in the head pane, old
+  -- in the base pane, where Vim would give both sides DiffChange.
+  derive("GHReviewLineAdd", { link = "DiffAdd" })
+  derive("GHReviewLineDelete", { link = "DiffDelete" })
+end
+derived_highlights()
 vim.api.nvim_create_autocmd("ColorScheme", {
   group = vim.api.nvim_create_augroup("gh_review_highlights", { clear = true }),
-  callback = unified_cursor_hl,
+  callback = derived_highlights,
 })
 
 -- Fold guard for diff buffers. Other plugins (LSP, linters) asynchronously

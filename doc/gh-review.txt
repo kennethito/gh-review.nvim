@@ -180,14 +180,18 @@ own draft or note thread, replies follow the thread and the switch is locked.
 
 :GHReview branch [{base}]
 :GHReview uncommitted
-:GHReview turn          Open a local scope, with no PR.  See
-                        |gh-review-scopes|.
+:GHReview turn
+:GHReview commit [{ref}]
+                        Open a local scope, with no PR.  See
+                        |gh-review-scopes|.  `commit` takes a ref or a
+                        range, or opens the commit list when given neither.
 
                                                               *:GHReviewScope*
 :GHReviewScope {scope} [{arg}]
                         Switch the open review to {scope}: `pr`, `branch`,
-                        `uncommitted`, or `turn`.  `branch` takes a base,
-                        `pr` a number or URL.  The open file stays open when
+                        `uncommitted`, `turn`, or `commit`.  `branch` takes a
+                        base, `pr` a number or URL, `commit` a ref or range
+                        (none: the commit list).  The open file stays open when
                         the new scope has it.
 
                                                                *:GHReviewSend*
@@ -312,6 +316,32 @@ precedence):
 `GHReviewThreadPending`   Sign column text for pending threads.
 `GHReviewVirtText`        Virtual text showing comment previews.
 
+Changed lines and words in both diff views (recomputed on |ColorScheme|; a
+group you define yourself wins):
+
+`GHReviewWordAdd`         Changed words on an added (new) line.  Default:
+                          the Normal background moved 2.2 times as far
+                          towards DiffAdd's as DiffAdd itself is, so the
+                          words keep the added-line hue at a stronger
+                          shade.  Links to DiffText when the colour scheme
+                          sets no Normal or DiffAdd background.
+`GHReviewWordDelete`      Changed words on a removed (old) line.  The same,
+                          from DiffDelete.
+`GHReviewLineAdd`         Changed lines in the head pane side by side
+                          (links to DiffAdd).
+`GHReviewLineDelete`      Changed lines in the base pane side by side
+                          (links to DiffDelete).
+`GHReviewUnifiedCursorLine`  The cursor line on an added line in the
+                          unified view (see |gh-review-unified|).
+
+Side by side, Vim colours a changed line DiffChange and its changed part
+DiffText in both panes.  While a review diff is open, each pane's
+'winhighlight' maps them (and DiffTextAdd, on Neovim 0.12+) to its side's
+groups above, so the base pane reads as old and the head pane as new.  The
+mapping is window-local, keeps the window's own 'winhighlight' entries (an
+entry you set for one of those groups wins), and is taken off when the diff
+closes, switches to unified, or the head pane leaves the diff.
+
 ==============================================================================
 7. Thread Buffer                                     *gh-review-thread-buffer*
 
@@ -377,6 +407,8 @@ R                       Refresh review threads from GitHub.  In a local
                         from the store.
 S                       Send comments to a coding agent (|:GHReviewSend|).
 p b u t                 Scope: PR, branch, uncommitted, last turn.
+c                       Scope: pick a commit, or a range, to review
+                        (|gh-review-commit|).
 s                       Toggle the stack view (|gh-review-stack|).
 <Tab>                   Tree layout: fold or unfold the folder under the
                         cursor (<CR> on a folder does too).
@@ -387,8 +419,8 @@ s                       Toggle the stack view (|gh-review-stack|).
                         shows ▾ (open) and ▸ (folded); a folded frame
                         keeps its line and adds "··· N frames".
 P                       Move the list between the bottom and the left.
-?                       Show every key (files list, diff, comment buffer)
-                        and command, as configured, in a float.  q, <Esc>,
+?                       Show every key (files list, diff, comment buffer,
+                        commit list) and command, as configured, in a float.  q, <Esc>,
                         or ? closes it.
 
 ==============================================================================
@@ -468,6 +500,7 @@ Defaults, by surface: >lua
       scope_branch      = false,
       scope_uncommitted = false,
       scope_turn        = false,
+      scope_commit      = false,
       next_frame        = "]s",
       prev_frame        = "[s",
       help              = "g?",
@@ -487,6 +520,7 @@ Defaults, by surface: >lua
       scope_branch      = "b",
       scope_uncommitted = "u",
       scope_turn        = "t",
+      scope_commit      = "c",
       toggle_stack      = "s",
       toggle_fold       = "<Tab>",
       toggle_position   = "P",
@@ -502,8 +536,14 @@ Defaults, by surface: >lua
       help         = "g?",
       toggle_agent = "ga",
     },
+    commits = {
+      open  = "<CR>",
+      close = "q",
+      help  = "?",
+    },
 <
-`comment` and `suggestion` each bind both normal and visual mode.  `submit`
+`comment` and `suggestion` each bind both normal and visual mode, and so does
+the commit list's `open` (one commit, or the selected range).  `submit`
 and `close_insert` each bind both normal and insert mode.  You configure one
 key and every mode for it follows.
 
@@ -547,7 +587,16 @@ repository is written (|BufWritePost|), including the head pane of a diff.
 Events within 500 ms share one reload.  A reload that finds the working tree,
 base and branch unchanged redraws nothing.  It never runs in insert, replace
 or command-line mode; it waits until you leave.  A PR review is not refreshed
-this way, since that is a GitHub request: use R or gR.
+this way, since that is a GitHub request: use R or gR.  Neither is a commit
+review, since a commit does not change; R re-resolves its ref.
+
+COMMITS ~
+                                                        *gh-review-commits*
+
+    commits = { limit = 100 }
+
+How many recent commits of the current branch the commit list shows
+(|gh-review-commit|).  A whole number of at least 1.
 
 STACK AND LAYOUT ~
                                                         *gh-review-stack-opts*
@@ -582,7 +631,8 @@ STACK AND LAYOUT ~
 12. Local Scopes                                          *gh-review-scopes*
 
 A local scope reviews the working tree against a git base, with no PR and no
-`gh`.  The head (right) pane is always the real file, so LSP works there.
+`gh`.  In the working-tree scopes the head (right) pane is always the real
+file, so LSP works there (`commit` reads it from git instead).
 Untracked files are included; the plugin snapshots the working tree through
 a private copy of the index and never touches the real one.
 
@@ -591,10 +641,62 @@ a private copy of the index and never touches the real one.
     uncommitted  The working tree against HEAD.
     turn         The working tree against the last-turn baseline.
 
+    commit       One commit or a range, read from git (|gh-review-commit|).
+
 Comments are saved per branch in `<git-common-dir>/gh-review/<branch>.json`.
-Right-side comments show in every local scope; left-side ones only against
-the base they were made on.  A comment shows as pending (`CP`) until sent.
-`:GHReviewDiscard` deletes unsent comments.
+Right-side comments show in every working-tree scope; left-side ones only
+against the base they were made on.  A comment shows as pending (`CP`) until
+sent.  `:GHReviewDiscard` deletes unsent comments.
+
+REVIEWING A COMMIT ~
+                                                          *gh-review-commit*
+
+    :GHReview commit [{ref}]
+    :GHReviewScope commit [{ref}]
+
+{ref} is a sha (short or full), a tag or branch, `HEAD~2`, or a range.  With
+none, the commit list opens in a split at the bottom (`c` in the files list
+does the same; it works with or without a review open).  It shows the recent
+commits of the current branch, newest first, as `abc1234  Subject  · Author,
+3 days ago`, and marks the commits under review; |gh-review-commits| sets how
+many.  Its keys (configurable as `keymaps.commits`):
+
+    <CR>       Review the commit under the cursor.
+    {Visual}<CR>
+               Review the selected commits as one range, from the oldest
+               through the newest, both included: the oldest one's parent
+               (the empty tree for a root commit) against the newest.  It is
+               the same review, comments included, as typing
+               `{parent}..{newest}`, and stays on those commits on `R`.  One
+               selected line is that single commit.
+    q          Close the list; the open review stays as it is.
+    ?          Show the keys.
+
+Refs are resolved to full shas when the review opens.
+
+    {sha}      The commit against its first parent.  A root commit is
+               compared with the empty tree; a merge commit with its first
+               parent, so it shows what the merge brought in.
+    {A}..{B}   B compared with A itself (`git diff A B`).
+    {A}...{B}  B compared with the merge base of A and B.
+
+A missing side of a range means HEAD.  The files list is titled `Commit
+abc1234: Subject (vs abc1233)`, or `Commits abc1234..def5678 (2 commits)`.
+
+The head pane is the file as the commit has it, read from git into a
+read-only scratch buffer (side by side or unified), so the working tree plays
+no part.  `gF` and the stack view say they are not available, the scratch
+buffer has no LSP, and `:w` has nothing to write.
+
+Comments are anchored to the commit's own lines, so they never move or go
+outdated when the working tree changes.  They are saved once per repository in
+`<git-common-dir>/gh-review/commits/reviews.json`, show only on that commit
+or range, and are sent by |:GHReviewSend| with the commit named: `In commit
+abc1234 (Subject), path:line`; for a range, `In commits abc1234..def5678
+(lines as of def5678), path:line`.  Reviewed marks are kept per commit.
+
+Nothing refreshes by itself.  R (or gR) re-resolves the ref, so `HEAD~1`
+follows new commits.
 
 SENDING TO AN AGENT ~
                                                             *gh-review-agent*
@@ -663,7 +765,8 @@ name, and arity, following aliases, imports, pipes, and captures.  The climb
 stops at functions nobody calls, after `max_context_hops` unchanged
 functions, or at the depth and frame limits ("↑ more callers").
 
-Needs the head checked out (local scopes, or a PR with a checkout).
+Needs the head checked out (the working-tree scopes, or a PR with a
+checkout; not the commit scope).
 Languages: Elixir (the `elixir` tree-sitter parser), and basic Lua: required
 modules and the file's returned table, but not functions passed through
 tables (keymaps, callbacks).  Files in other languages are listed under
@@ -678,8 +781,9 @@ the default.
 
 The unified view is one window on the head file itself: LSP, go-to-
 definition and editing work as usual.  Added and changed lines are
-highlighted (DiffAdd, with the changed characters in DiffText), removed
-lines are drawn as virtual lines (DiffDelete) above where they were, and
+highlighted (DiffAdd, with the changed words in `GHReviewWordAdd`), removed
+lines are drawn as virtual lines (DiffDelete, changed words in
+`GHReviewWordDelete`) above where they were, and
 unchanged stretches fold with three lines of context.  `]c` and `[c` jump
 between changes.  On added lines the cursor line is drawn with
 `GHReviewUnifiedCursorLine` (default: DiffAdd lifted towards the text

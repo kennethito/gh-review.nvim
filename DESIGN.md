@@ -92,8 +92,9 @@ lua/gh_review/
   files.lua                   Changed files list buffer
   diff.lua                    Side-by-side diff view with extmarks and virtual text
   thread.lua                  Thread/comment buffer for viewing and replying
-  local_git.lua               Git queries for local scopes: bases, snapshots, changed files
-  local_store.lua             Local-scope comments, saved per branch in the git directory
+  local_git.lua               Git queries for local scopes: bases, snapshots, changed files, commit refs
+  local_store.lua             Local-scope comments, saved per branch (commit reviews: one file) in the git directory
+  commits.lua                 Commit scope: titles and labels, the commit list (one commit or a range)
   turn.lua                    Last-turn baseline: herdr watcher and fallback refs
   agent.lua                   Formats comments and sends them to a coding agent
   help.lua                    `?` float: each surface's mapped keys (from its ACTIONS) and the commands
@@ -380,13 +381,13 @@ Closing the files list or thread buffer frees vertical space. The plugin:
 
 ## Local scopes
 
-`state.scope` is `"pr"` or a local scope: `"branch"`, `"uncommitted"`, `"turn"`. `init.set_scope()`
+`state.scope` is `"pr"` or a local scope: `"branch"`, `"uncommitted"`, `"turn"`, `"commit"`. `init.set_scope()`
 switches between them, and `:GHReview {scope}` opens one. A local scope fills the same state a PR does,
 so the files list, diff, signs, thread buffer, and navigation work unchanged:
 
 - `state.set_local()` sets `changed_files` (shaped like the GraphQL files, plus `previousPath` for
   renames), `merge_base_oid` (the scope's base), and `is_local_checkout = true`, so the head pane is the
-  real file.
+  real file (except in the commit scope, below).
 - The working tree side is a tree object from `local_git.snapshot()`: `git add -A` and `write-tree`
   into a temp copy of the index (`GIT_INDEX_FILE`). Untracked files count, and the real index is never
   touched.
@@ -407,8 +408,56 @@ so the files list, diff, signs, thread buffer, and navigation work unchanged:
   redraws. The tree is still computed each time (`git add -A` into the temp index), which is the cost.
   Events share one trailing 500 ms timer. A reload due in insert, replace or cmdline mode is held and
   re-requested on InsertLeave/CmdlineLeave. The autocmds live in the `GHReviewAutoRefresh` group, created
-  by `set_scope` and deleted in `close_silently`; handlers also check `is_local_mode()` so a PR review is
-  never touched. Options: `auto_refresh = { focus, save }`.
+  by `set_scope` and deleted in `close_silently`; handlers also check `is_working_tree()` so a PR or commit
+  review is never touched. Options: `auto_refresh = { focus, save }`.
+
+### Commit scope
+
+`"commit"` reviews one commit or a range with no working tree involved (`commits.lua`, and
+`local_git.resolve_commit()`). It is a local scope for everything that does not touch the head side, and
+a no-checkout PR for the head side that does:
+
+- `local_git.resolve_commit()` turns the argument into full shas: a single ref is compared with its first
+  parent (the empty tree for a root commit; a merge commit shows what it brought in over its first
+  parent); `A..B` compares B with A itself, `A...B` with their merge base; a missing side is `HEAD`. A ref
+  starting with `-` is refused before it reaches git. The result (`kind`, `base`, `head`, `count`,
+  `subject`, `key`) is kept in `local_info.commit`, with the argument as typed in `local_info.arg`.
+  `key` is `<base>..<head>`: one identity for the compared pair, used for comments and viewed marks, so a
+  commit and the range `parent..commit` are the same review and no two reviews share one.
+- `state.set_local()` is given `head_oid`, so `is_local_checkout` is false (it is true exactly when no
+  `head_oid` is given, so leaving a commit for another scope resets both). `diff.fetch_contents` then
+  reads the head from `git show <head>:<path>` into a read-only scratch buffer, the path a no-checkout PR
+  already takes, for both the side-by-side and the unified view (`unified.render` only needs a buffer).
+  Things that need the working tree are guarded by the same flag: `gF` and the stack view
+  (`view.unavailable()`) give a reason for the commit scope; there is no filetype on the scratch buffer,
+  so no LSP.
+- Comments: each thread is tagged with `commit` (the key) and `commit_label` ("commit abc1234 (subject)",
+  or "commits A..B (lines as of B)"). `local_store.threads_for`, `unsent` and `discard_unsent` take the
+  key: a commit review sees only its own threads, either side, and every other scope none of them.
+  Commit threads live in their own file, `<git-common-dir>/gh-review/commits/reviews.json`, since a commit
+  is not about a branch (a branch store would lose them on a checkout). `agent.message()` starts an item
+  with `In <commit_label>, ` when the thread has one, so the label comes from the thread itself, not from
+  the scope that sends it. `init.reanchor()` reads the lines from `git show <head>:<path>` in this scope
+  instead of the working tree, so comments never move or go outdated as the working tree changes (the
+  commit never does, so they stay at their saved line).
+- Viewed marks use the store key `commit:<key>` (`local_info.viewed_key`; the other scopes use the scope
+  name), read in `load_local` and written in `files.set_checked`.
+- No auto-refresh: `set_scope` stops the `GHReviewAutoRefresh` group when entering the scope (a
+  working-tree scope may have started it), and `autorefresh` checks `state.is_working_tree()` where it
+  requests and runs. `R` re-resolves the argument; `reload_local` reopens the open diff when the base or
+  the head moved (a range `A..HEAD` grows with `HEAD` while its base stays).
+- While a comment buffer is open in a commit review, `R` refuses to move to another commit (the ref now
+  names one) rather than redraw the panes under a comment written on the old one.
+- `set_scope("commit")` resolves the ref before tearing anything down, so a bad ref leaves the open review
+  untouched, and opens the commit list when given no ref. The list (`commits.open_list`, a `botright`
+  scratch split with its own keymap surface `commits` and `ACTIONS`) shows `git log -n commits.limit` of
+  HEAD, one commit per line (the help hint is in the winbar, so line N is entry N), and calls `set_scope`
+  only from a choice, so `q` changes nothing. `<CR>` passes the commit's full sha; visual `<CR>` builds
+  `<base>..<newest>` (`commits.selection_arg`), the base taken from `resolve_commit(<oldest>)` so a root
+  commit gives the empty tree, which `resolve_commit` accepts as the left side of `..`. A picked range is
+  therefore an ordinary typed range: same key, title, comments, and fixed full shas on `R`; a one-line
+  selection passes the bare sha, so it is the single-commit review. `plugin/gh_review.lua` completes `commit` and, after it, recent short
+  shas.
 
 Every function that would reach GitHub branches on `state.is_local_mode()` at its top: thread
 create/reply/resolve, the viewed toggle, start/submit/discard review, refresh. Content fetches run
@@ -525,7 +574,11 @@ mode; `unified.render` draws on the head buffer in its own namespace:
 
 - `vim.diff` hunks between the base lines and the head buffer's lines.
 - Added lines: `line_hl_group = DiffAdd`. Paired changed lines are diffed character by character
-  (lines up to 400 bytes) and the changed bytes get `DiffText`.
+  (lines up to 400 bytes) and the changed bytes get `GHReviewWordAdd` (on removed lines,
+  `GHReviewWordDelete`). Side by side, `diff.apply_pane_hl` maps `DiffChange`/`DiffText`/`DiffTextAdd`
+  per pane through window-local 'winhighlight'; `diff.restore_pane_hl` puts each window's own value back
+  before the head pane's buffer can change (Vim saves window options per buffer), and a `BufWinEnter`
+  guard strips the mapping from a buffer that left the head pane by a jump.
 - Removed lines: `virt_lines` above the head line the block hangs above (`unified.anchor`), or below
   the last line for a removal at the end. Tabs are expanded, since virtual text shows them raw.
 - Folds: manual folds over unchanged stretches, three lines of context per hunk, closed per
@@ -551,6 +604,7 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_graphql.lua`    | GraphQL constant structure validation                 |
 | `test_open.lua`       | URL/number parsing                                    |
 | `test_scopes.lua`     | Local scopes against a temp repo: file lists, real-file diff, comments, store, viewed, scope switching, send |
+| `test_commits.lua`    | Commit scope against a temp history: sha, short sha, `HEAD~1`, root, merge, rename and delete, ranges, bad refs, scratch head pane (split and unified), comments and their isolation, agent text, viewed per commit, no auto-refresh, `R`, the commit list (order, `<CR>`, visual ranges incl. a root end, `q`, its keymap surface), `c` key, completion |
 | `test_agent.lua`      | Message format, herdr candidates and paste, reviewr and clipboard fallbacks |
 | `test_turn.lua`       | Status folding, turn edges, snapshots, watcher, baseline ref precedence |
 | `test_autorefresh.lua` | Focus, window-entry and save reloads, debounce, unchanged skip, `gR`, options |

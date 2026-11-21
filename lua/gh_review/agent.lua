@@ -79,7 +79,8 @@ function M.builder()
   return add, function() return table.concat(out, "\n") end
 end
 
--- One numbered item per thread, ordered by path then line.
+-- One numbered item per thread, ordered by path then line. A thread written on
+-- a commit (`commit_label`) starts "In commit abc1234 (subject), ".
 -- opts.root: repo root, for quoting PR threads from disk.
 -- opts.header: an extra line under the title (e.g. the PR url).
 -- opts.spans: a list this fills, one entry per item, so a caller can map a
@@ -108,7 +109,9 @@ function M.message(threads, opts)
     local range = (start_line and start_line ~= line) and string.format("%d-%d", start_line, line)
       or tostring(line)
     local base = state.get(t, "diffSide", "RIGHT") == "LEFT" and " (base)" or ""
-    local item_first, item_last = add(string.format("%d. %s:%s%s", i, t.path, range, base))
+    -- A comment on a commit says so: its lines are not the file as it is now.
+    local where = t.commit_label and ("In " .. t.commit_label .. ", ") or ""
+    local item_first, item_last = add(string.format("%d. %s%s:%s%s", i, where, t.path, range, base))
     local span = { thread_id = t.id, comments = {} }
 
     local quoted, total = t.anchor, t.anchor_total or (t.anchor and #t.anchor) or 0

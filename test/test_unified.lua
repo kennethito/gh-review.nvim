@@ -62,7 +62,7 @@ local function changed_ranges(base_line, head_line, mode)
   unified.render(buf, { base_line })
   local ranges = {}
   for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, unified.ns, 0, -1, { details = true })) do
-    if m[4].hl_group == "DiffText" then ranges[#ranges + 1] = head_line:sub(m[3] + 1, m[4].end_col) end
+    if m[4].hl_group == "GHReviewWordAdd" then ranges[#ranges + 1] = head_line:sub(m[3] + 1, m[4].end_col) end
   end
   vim.api.nvim_buf_delete(buf, { force = true })
   unified.inline = "word"
@@ -144,7 +144,7 @@ h.run_test("Unified: added lines are highlighted and removed lines drawn above t
   for _, m in ipairs(marks(right)) do
     local d = m[4]
     if d.line_hl_group == "DiffAdd" then added[#added + 1] = m[2] + 1 end
-    if d.hl_group == "DiffText" then changed_chars = changed_chars + 1 end
+    if d.hl_group == "GHReviewWordAdd" then changed_chars = changed_chars + 1 end
     if d.virt_lines then
       for _, vl in ipairs(d.virt_lines) do
         local text = ""

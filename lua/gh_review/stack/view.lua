@@ -20,6 +20,9 @@ end
 
 -- Why the view can't be built here, or nil.
 function M.unavailable()
+  if state.get_scope() == "commit" then
+    return "The stack view reads the working tree, so it is not available when reviewing a commit."
+  end
   if not state.is_local_checkout() then
     return "The stack view needs the head checked out: open the PR with a checkout, or use a local scope."
   end

@@ -10,6 +10,7 @@ local SURFACES = {
   { "files", "Files list", "gh_review.files" },
   { "diff", "Diff", "gh_review.diff" },
   { "thread", "Comment buffer", "gh_review.thread" },
+  { "commits", "Commit list", "gh_review.commits" },
 }
 
 local MODE_NAMES = { x = "visual", i = "insert" }

@@ -15,10 +15,11 @@ local turn = require("gh_review.turn")
 local agent = require("gh_review.agent")
 local send_panel = require("gh_review.send_panel")
 local autorefresh = require("gh_review.autorefresh")
+local commits = require("gh_review.commits")
 
 local M = {}
 
-M.LOCAL_SCOPES = { branch = true, uncommitted = true, turn = true }
+M.LOCAL_SCOPES = { branch = true, uncommitted = true, turn = true, commit = true }
 
 local function setup_push_tracking(local_branch)
   local head_owner = state.get_head_repo_owner()
@@ -129,8 +130,18 @@ function M.format_time(time)
   return os.date("%b %d %H:%M", time)
 end
 
--- The base a local scope diffs against: { oid, label, note } or nil, err.
+-- The base a local scope diffs against: { oid, label, note } or nil, err. The
+-- commit scope adds `commit` (see local_git.resolve_commit), whose head is what
+-- it diffs to.
 local function local_base(root, scope, arg)
+  if scope == "commit" then
+    local commit, err = local_git.resolve_commit(root, arg)
+    if not commit then return nil, err end
+    local label = commit.root_commit and "root commit" or commit.base:sub(1, 7)
+    local note = commit.kind == "commit" and commit.author and
+      string.format("%s, %s", commit.author, commit.date) or nil
+    return { oid = commit.base, label = label, note = note, commit = commit }
+  end
   if scope == "uncommitted" then
     return { oid = local_git.head(root) or local_git.EMPTY_TREE, label = "HEAD" }
   end
@@ -163,6 +174,17 @@ local function file_lines(root, path, cache)
   return cache[path]
 end
 
+-- The lines a file has in a commit, read once per call site.
+local function commit_lines(root, sha, path, cache)
+  if cache[path] == nil then
+    local ok, out = local_git.git(root, { "show", sha .. ":" .. path })
+    cache[path] = ok and vim.split(out, "\n", { plain = true }) or false
+    local lines = cache[path]
+    if lines and lines[#lines] == "" then table.remove(lines) end
+  end
+  return cache[path]
+end
+
 local function anchor_at(lines, anchor, start)
   for i, text in ipairs(anchor) do
     if lines[start + i - 1] ~= text then return false end
@@ -174,13 +196,21 @@ end
 -- line number points at whatever moved there. Each thread goes to the place
 -- nearest its old line where its saved lines still match, or is marked
 -- outdated when they are gone. The store keeps the original positions.
+-- A commit review compares against the file as the commit has it, which never
+-- moves, so its comments stay where they were written however the working
+-- tree changes: the working tree is never read there.
 function M.reanchor(root, threads)
   local cache = {}
   local result = {}
+  local commit = state.get_scope() == "commit" and state.get_local_info().commit
+  local function current_lines(path)
+    if commit then return commit_lines(root, commit.head, path, cache) end
+    return file_lines(root, path, cache)
+  end
   for _, t in ipairs(threads) do
     local anchor = t.anchor
     if t.diffSide ~= "LEFT" and type(anchor) == "table" and #anchor > 0 then
-      local lines = file_lines(root, t.path, cache)
+      local lines = current_lines(t.path)
       local first = t.startLine or t.line
       if lines and not anchor_at(lines, anchor, first) then
         local best = nil
@@ -215,9 +245,11 @@ local function load_local(scope, arg, only_if_changed)
   local base, err = local_base(root, scope, arg)
   if not base then return nil, err end
 
+  -- A commit scope reads its head from git; the others snapshot the working tree.
+  local commit = base.commit
   local files_list = {}
   local snapshot = nil
-  if base.oid then
+  if not commit and base.oid then
     snapshot = local_git.snapshot(root)
     if not snapshot then return nil, "Could not snapshot the working tree" end
   end
@@ -228,20 +260,26 @@ local function load_local(scope, arg, only_if_changed)
     -- diff; the base and branch cover a commit, checkout or new baseline.
     local loaded = state.get_local_info()
     if loaded.root == root and loaded.tree == snapshot and loaded.branch == branch
-      and loaded.arg == arg and state.get_merge_base_oid() == (base.oid or "") then
+      and loaded.arg == arg and state.get_merge_base_oid() == (base.oid or "")
+      and state.get_head_oid() == (commit and commit.head or "") then
       return false
     end
   end
 
-  if snapshot then
+  if commit then
+    files_list = local_git.changed_files(root, base.oid, commit.head)
+    if not files_list then return nil, "git diff failed for " .. commit.arg end
+  elseif snapshot then
     files_list = local_git.changed_files(root, base.oid, snapshot)
     if not files_list then return nil, "git diff failed against " .. base.label end
   end
 
-  local store_path = local_store.path_for(root, branch)
+  -- Branch comments are per branch; commit comments are not about a branch.
+  local store_path = commit and local_store.path_for_commits(root) or local_store.path_for(root, branch)
   if not store_path then return nil, "Could not find the git directory" end
   local_store.load(store_path)
 
+  local viewed_key = commit and ("commit:" .. commit.key) or scope
   state.set_local({
     scope = scope,
     files = files_list,
@@ -252,9 +290,12 @@ local function load_local(scope, arg, only_if_changed)
     arg = arg,
     note = base.note,
     tree = snapshot,
-    viewed = local_store.viewed(scope),
+    head_oid = commit and commit.head or nil,
+    commit = commit,
+    viewed_key = viewed_key,
+    viewed = local_store.viewed(viewed_key),
   })
-  state.set_threads(M.reanchor(root, local_store.threads_for(base.oid)))
+  state.set_threads(M.reanchor(root, local_store.threads_for(base.oid, commit and commit.key)))
   start_turn_watcher(root)
   return true
 end
@@ -268,9 +309,20 @@ end
 function M.reload_local(opts)
   if not state.is_local_mode() then return end
   local scope, info = state.get_scope(), state.get_local_info()
-  local old_base = state.get_merge_base_oid()
+  local old_base, old_head = state.get_merge_base_oid(), state.get_head_oid()
   local files_bufnr, left, right = state.get_files_bufnr(), state.get_left_bufnr(), state.get_right_bufnr()
   local open_path = state.get_diff_path()
+
+  -- A comment being written belongs to the commit on screen, and the panes are
+  -- not redrawn while it is open: do not move the review to another commit
+  -- under it.
+  if scope == "commit" and state.get_thread_bufnr() ~= -1 then
+    local resolved = local_git.resolve_commit(info.root, info.arg)
+    if resolved and resolved.key ~= info.commit.key then
+      print("The ref now names another commit: save or close the comment, then refresh")
+      return
+    end
+  end
 
   local ok, err = load_local(scope, info.arg, opts and opts.only_if_changed)
   if ok == false then return end
@@ -284,7 +336,10 @@ function M.reload_local(opts)
   state.set_right_bufnr(right)
   state.set_diff_path(open_path)
 
-  if open_path ~= "" and state.get_merge_base_oid() ~= old_base and state.get_thread_bufnr() == -1 then
+  -- A commit scope's ref may now name another commit (HEAD~1 after a commit, or a
+  -- range that grew): its head changes while the base may not.
+  local moved = state.get_merge_base_oid() ~= old_base or state.get_head_oid() ~= old_head
+  if open_path ~= "" and moved and state.get_thread_bufnr() == -1 then
     M.set_scope(scope, info.arg)
     return
   end
@@ -299,8 +354,14 @@ function M.reload_local(opts)
   files.rerender()
 end
 
+-- Choose a recent commit, or a range of them, from a list and review it.
+function M.pick_commit()
+  commits.open_list()
+end
+
 -- Open or switch to a scope: "pr" (optionally with a PR number or url), or a
 -- local scope. Switching keeps the open file when the new scope has it.
+-- "commit" takes a ref or a range, and asks with a list when given neither.
 function M.set_scope(scope, arg)
   if scope == "pr" then
     local reopen = state.is_local_mode() or state.get_pr_id() == ""
@@ -312,8 +373,27 @@ function M.set_scope(scope, arg)
   end
   if not M.LOCAL_SCOPES[scope] then
     vim.notify("[gh-review] Unknown scope " .. tostring(scope)
-      .. " (expected pr, branch, uncommitted, or turn)", vim.log.levels.ERROR)
+      .. " (expected pr, branch, uncommitted, turn, or commit)", vim.log.levels.ERROR)
     return
+  end
+
+  if scope == "commit" then
+    if arg == nil or vim.trim(arg) == "" then
+      M.pick_commit()
+      return
+    end
+    -- A ref that names nothing is reported before anything is torn down, so
+    -- the review that is open stays open.
+    local root = local_git.root()
+    if not root then
+      vim.notify("[gh-review] Not in a git repository", vim.log.levels.ERROR)
+      return
+    end
+    local _, resolve_err = local_base(root, scope, arg)
+    if resolve_err then
+      vim.notify("[gh-review] " .. resolve_err, vim.log.levels.ERROR)
+      return
+    end
   end
 
   require("gh_review.stack.view").invalidate()
@@ -339,7 +419,13 @@ function M.set_scope(scope, arg)
     vim.notify("[gh-review] " .. err, vim.log.levels.ERROR)
     return
   end
-  autorefresh.start()
+  -- A commit never changes under the review, so there is nothing to watch for;
+  -- stop what a working-tree scope started.
+  if scope == "commit" then
+    autorefresh.stop()
+  else
+    autorefresh.start()
+  end
   files.open()
   if files.mode() == "stack" then
     -- Rebuild for the new scope; the view redraws as the build progresses.
@@ -540,8 +626,9 @@ end
 -- Show a change to the comment store: the thread list, signs, and files list.
 local function refresh_after_store_change()
   if state.is_local_mode() then
+    local commit = state.get_local_info().commit
     state.set_threads(M.reanchor(state.get_local_info().root,
-      local_store.threads_for(state.get_merge_base_oid())))
+      local_store.threads_for(state.get_merge_base_oid(), commit and commit.key)))
     diff.refresh_signs()
     files.rerender()
   else
@@ -792,7 +879,8 @@ function M.discard_review()
       prompt = "Delete every comment not yet sent to the agent?",
     }, function(choice)
       if choice ~= "Yes" then return end
-      local_store.discard_unsent()
+      local commit = state.get_local_info().commit
+      local_store.discard_unsent(commit and commit.key)
       M.refresh_threads()
     end)
     return
@@ -852,7 +940,8 @@ end
 
 -- Local scopes send their unsent comments.
 local function local_threads_to_send()
-  return M.reanchor(state.get_local_info().root, local_store.unsent())
+  local commit = state.get_local_info().commit
+  return M.reanchor(state.get_local_info().root, local_store.unsent(commit and commit.key))
 end
 
 local function draft_category(item)
@@ -1071,8 +1160,10 @@ end
 -- Statusline component for integration with statusline plugins.
 function M.statusline()
   if state.is_local_mode() then
-    local parts = { state.get_scope() }
-    local unsent = #local_store.unsent()
+    local commit = state.get_local_info().commit
+    local parts = { commit and (commit.kind == "range" and ("commits " .. commit.display)
+      or ("commit " .. commit.head:sub(1, 7))) or state.get_scope() }
+    local unsent = #local_store.unsent(commit and commit.key)
     if unsent > 0 then parts[#parts + 1] = string.format("%d unsent", unsent) end
     local count = 0
     for _ in pairs(state.get_threads()) do count = count + 1 end

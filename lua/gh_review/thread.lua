@@ -125,7 +125,12 @@ local function submit_local_thread(body, path, line_num, start_line, side, agent
   if source ~= -1 and vim.fn.bufexists(source) == 1 then
     anchor = vim.api.nvim_buf_get_lines(source, first - 1, math.min(line_num, first + 2), false)
   end
+  -- A comment on a commit is tagged with it, so it shows only there and the
+  -- agent is told which commit its lines belong to.
+  local commit = state.get_local_info().commit
   local t = require("gh_review.local_store").add_thread({
+    commit = commit and commit.key or nil,
+    commit_label = commit and require("gh_review.commits").label(commit) or nil,
     path = path,
     line = line_num,
     startLine = first ~= line_num and first or nil,

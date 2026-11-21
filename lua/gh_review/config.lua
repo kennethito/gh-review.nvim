@@ -14,6 +14,8 @@ M.defaults = {
   -- regains focus or you move into it from another window, and when a file in
   -- the repository is saved. PR reviews refresh only by hand: that hits GitHub.
   auto_refresh = { focus = true, save = true },
+  -- Commit scope: how many recent commits of the current branch the commit list shows.
+  commits = { limit = 100 },
   -- Stack view: call stacks from entry points down to the changed functions.
   stack = {
     notes = true,           -- virtual text on changed functions in the diff
@@ -57,6 +59,7 @@ M.defaults = {
       scope_branch      = false,
       scope_uncommitted = false,
       scope_turn        = false,
+      scope_commit      = false,
       next_frame        = "]s",
       prev_frame        = "[s",
       -- The head pane is your real file, where `?` is backward search.
@@ -78,6 +81,7 @@ M.defaults = {
       scope_branch      = "b",
       scope_uncommitted = "u",
       scope_turn        = "t",
+      scope_commit      = "c",
       toggle_stack      = "s",
       toggle_fold       = "<Tab>",
       toggle_position   = "P",
@@ -92,6 +96,12 @@ M.defaults = {
       close_insert = "<C-q>",
       help         = "g?",
       toggle_agent = "ga",
+    },
+    -- The commit list (files list c, :GHReview commit with no ref).
+    commits = {
+      open  = "<CR>",  -- one commit; in visual mode, the selected range
+      close = "q",
+      help  = "?",
     },
   },
 }
@@ -118,7 +128,7 @@ local function validate_keymaps(keymaps)
   for surface, actions in pairs(keymaps) do
     local known = M.defaults.keymaps[surface]
     if known == nil then
-      warn(string.format("unknown keymap surface %q (expected diff, files, or thread)", surface))
+      warn(string.format("unknown keymap surface %q (expected diff, files, thread, or commits)", surface))
       ok = false
     elseif type(actions) ~= "table" then
       warn(string.format("keymaps.%s must be a table", surface))
@@ -205,6 +215,26 @@ local function validate_auto_refresh(auto_refresh)
   return ok
 end
 
+local function validate_commits(commits)
+  if commits == nil then return true end
+  if type(commits) ~= "table" then
+    warn("commits must be a table")
+    return false
+  end
+
+  local ok = true
+  for key, value in pairs(commits) do
+    if key ~= "limit" then
+      warn(string.format("unknown commits option %q (expected limit)", key))
+      ok = false
+    elseif type(value) ~= "number" or value < 1 or value ~= math.floor(value) then
+      warn("commits.limit must be a whole number of at least 1")
+      ok = false
+    end
+  end
+  return ok
+end
+
 local STACK_TYPES = {
   notes = "boolean", data_edges = "boolean", tests = "boolean",
   max_depth = "number", max_frames = "number", max_context_hops = "number",
@@ -271,10 +301,10 @@ function M.setup(opts)
 
   local ok = true
   for key in pairs(opts) do
-    if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "auto_refresh" and key ~= "stack"
+    if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "auto_refresh" and key ~= "commits" and key ~= "stack"
       and key ~= "files_position" and key ~= "files_view" and key ~= "files_size" and key ~= "diff_view" and key ~= "pr_drafts"
       and key ~= "diff_inline" and key ~= "diff_follow" then
-      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, stack, diff_view, pr_drafts, files_position, files_view, or files_size)", key))
+      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, files_position, files_view, or files_size)", key))
       ok = false
     end
   end
@@ -300,6 +330,7 @@ function M.setup(opts)
   if not validate_fold(opts.fold) then ok = false end
   if not validate_turn(opts.turn) then ok = false end
   if not validate_auto_refresh(opts.auto_refresh) then ok = false end
+  if not validate_commits(opts.commits) then ok = false end
   if not validate_keymaps(opts.keymaps) then ok = false end
   if not ok then return end
 

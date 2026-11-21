@@ -1,4 +1,6 @@
 -- Review comments for local scopes, saved per branch under the git directory.
+-- Comments on a commit (or range) are not about a branch, so they share one
+-- file for the whole repository instead.
 --
 -- Threads keep the GitHub GraphQL shape, so signs, the thread buffer, preview,
 -- and navigation render them unchanged. A comment's pullRequestReview.state is
@@ -30,6 +32,14 @@ function M.path_for(root, branch)
   local dir = local_git.common_dir(root)
   if not dir then return nil end
   return string.format("%s/gh-review/%s.json", dir, (branch:gsub("[^%w%._-]", "__")))
+end
+
+-- Commit reviews: one file per repository, each thread tagged with the
+-- compared pair of shas it was written on (`commit`).
+function M.path_for_commits(root)
+  local dir = local_git.common_dir(root)
+  if not dir then return nil end
+  return dir .. "/gh-review/commits/reviews.json"
 end
 
 function M.load(path)
@@ -91,12 +101,21 @@ local function find(id)
   return nil
 end
 
+-- Whether a thread belongs to the review being looked at: a commit review
+-- (`commit_key`, the pair of shas) sees only its own comments, any other
+-- scope none of them.
+local function in_review(t, commit_key)
+  if commit_key then return t.commit == commit_key end
+  return t.commit == nil
+end
+
 -- Threads a scope shows: right-side comments sit on working-tree lines and show
--- in every scope; left-side ones only against the base they were made on.
-function M.threads_for(left_base)
+-- in every scope; left-side ones only against the base they were made on. A
+-- commit review shows what was written on that commit, on either side.
+function M.threads_for(left_base, commit_key)
   local result = {}
   for _, t in ipairs(data.threads) do
-    if t.diffSide ~= "LEFT" or t.left_base == left_base then
+    if in_review(t, commit_key) and (commit_key or t.diffSide ~= "LEFT" or t.left_base == left_base) then
       result[#result + 1] = t
     end
   end
@@ -149,11 +168,12 @@ local function is_unsent(t)
   return false
 end
 
--- Unresolved threads with a comment not yet sent to an agent.
-function M.unsent()
+-- Unresolved threads with a comment not yet sent to an agent (of one commit
+-- review when `commit_key` is given, otherwise outside every commit review).
+function M.unsent(commit_key)
   local result = {}
   for _, t in ipairs(data.threads) do
-    if not t.isResolved and is_unsent(t) then
+    if in_review(t, commit_key) and not t.isResolved and is_unsent(t) then
       result[#result + 1] = t
     end
   end
@@ -313,10 +333,15 @@ function M.is_loaded()
   return data ~= nil
 end
 
--- Drop every unsent comment, and threads left with none.
-function M.discard_unsent()
+-- Drop every unsent comment, and threads left with none. Like unsent(), this
+-- touches one commit review, or everything outside them.
+function M.discard_unsent(commit_key)
   local kept = {}
   for _, t in ipairs(data.threads) do
+    if not in_review(t, commit_key) then
+      kept[#kept + 1] = t
+      goto continue
+    end
     local comments = {}
     for _, c in ipairs(t.comments.nodes) do
       if c.pullRequestReview.state ~= "PENDING" then
@@ -327,6 +352,7 @@ function M.discard_unsent()
       t.comments.nodes = comments
       kept[#kept + 1] = t
     end
+    ::continue::
   end
   data.threads = kept
   M.save()

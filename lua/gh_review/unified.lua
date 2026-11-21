@@ -1,8 +1,8 @@
 -- Unified diff rendered onto the head buffer itself.
 --
 -- The head pane stays the real file (LSP, go-to-definition, editing all keep
--- working). Added and changed lines get line highlights, the changed
--- characters DiffText, and removed lines are drawn as virtual lines above where
+-- working). Added and changed lines get line highlights, the changed words
+-- GHReviewWordAdd, and removed lines are drawn as virtual lines above where
 -- they were. Nothing is written into the buffer.
 
 local M = {}
@@ -129,7 +129,7 @@ local function expand_tabs(text, tabstop)
   return table.concat(out)
 end
 
--- A removed line as virtual-text chunks, the changed bytes in DiffText.
+-- A removed line as virtual-text chunks, the changed bytes in GHReviewWordDelete.
 local function removed_chunks(text, ranges, tabstop)
   if not ranges or #ranges == 0 then
     return { { expand_tabs(text, tabstop), "DiffDelete" } }
@@ -137,7 +137,7 @@ local function removed_chunks(text, ranges, tabstop)
   local chunks, pos = {}, 0
   for _, r in ipairs(ranges) do
     if r[1] > pos then chunks[#chunks + 1] = { expand_tabs(text:sub(pos + 1, r[1]), tabstop), "DiffDelete" } end
-    chunks[#chunks + 1] = { expand_tabs(text:sub(r[1] + 1, r[2]), tabstop), "DiffText" }
+    chunks[#chunks + 1] = { expand_tabs(text:sub(r[1] + 1, r[2]), tabstop), "GHReviewWordDelete" }
     pos = r[2]
   end
   if pos < #text then chunks[#chunks + 1] = { expand_tabs(text:sub(pos + 1), tabstop), "DiffDelete" } end
@@ -173,7 +173,7 @@ function M.render(bufnr, base_lines)
       if i < pairs_count then
         local _, new_ranges = intraline(base_lines[a_start + i] or "", head_lines[b_start + i] or "")
         for _, r in ipairs(new_ranges or {}) do
-          vim.api.nvim_buf_set_extmark(bufnr, M.ns, row, r[1], { end_col = r[2], hl_group = "DiffText", priority = 60 })
+          vim.api.nvim_buf_set_extmark(bufnr, M.ns, row, r[1], { end_col = r[2], hl_group = "GHReviewWordAdd", priority = 60 })
         end
       end
     end
