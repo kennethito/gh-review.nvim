@@ -48,6 +48,14 @@ local changed_files = {}
 -- Set of file paths marked as reviewed
 local checked_files = {}
 
+-- Local scopes: files unticked because their diff changed since they were
+-- ticked, per review (root, branch, viewed marks) for the Neovim session (a
+-- close or a trip to PR scope keeps them), until the file is ticked again or
+-- leaves the diff. `changed_since_viewed` is
+-- the loaded review's set.
+local changed_since_viewed_by_review = {}
+local changed_since_viewed = {}
+
 -- Review threads indexed by id
 local threads = {}
 
@@ -64,6 +72,14 @@ local thread_winid = -1
 -- Current diff file path
 local diff_path = ""
 local is_local_checkout = false
+
+-- Review scope: "pr", or a local scope ("branch", "uncommitted", "turn") that
+-- diffs the working tree against a git base with no PR behind it, or "commit",
+-- which diffs one commit (or a range) read from git.
+local scope = "pr"
+-- Local scope details: the base as the user named it, the branch, repo root,
+-- and the argument the scope was opened with (to reload it on refresh).
+local local_info = {}
 
 -- Window options (foldmethod/signcolumn/number) saved before a local-checkout
 -- diff overrides them on the real file's window, so close_diff can restore them.
@@ -95,7 +111,9 @@ function M.get_changed_files() return changed_files end
 function M.is_file_checked(path) return checked_files[path] or false end
 function M.set_file_checked(path, checked)
   checked_files[path] = checked and true or nil
+  if checked then changed_since_viewed[path] = nil end
 end
+function M.is_changed_since_viewed(path) return changed_since_viewed[path] or false end
 
 function M.get_pending_review_id() return pending_review_id end
 function M.set_pending_review_id(id) pending_review_id = id end
@@ -127,6 +145,58 @@ function M.set_local_checkout(val) is_local_checkout = val end
 function M.get_saved_win_opts() return saved_win_opts end
 function M.set_saved_win_opts(opts) saved_win_opts = opts end
 
+function M.get_scope() return scope end
+function M.is_local_mode() return scope ~= "pr" end
+-- A local scope whose head is the working tree, which changes under the
+-- review: the commit scope's head is fixed in git.
+function M.is_working_tree() return scope ~= "pr" and scope ~= "commit" end
+function M.get_local_info() return local_info end
+
+-- Load a local scope. info: { scope, files, base_oid, base_label, branch, root, arg, viewed, tree,
+-- viewed_key, head_oid, commit }
+-- `tree` is the working-tree snapshot the files were read from.
+-- `head_oid` and `commit` (see local_git.resolve_commit) are given only by the
+-- commit scope, whose head is read from git instead of the working tree.
+-- `viewed_key` names the viewed marks in the store (the scope when absent).
+-- `changed_since_viewed` lists the files this load unticked because their diff
+-- changed; they join those marked by earlier loads of the same review.
+-- Files take the PR files' shape, so every renderer works unchanged.
+function M.set_local(info)
+  scope = info.scope
+  local_info = {
+    base_label = info.base_label,
+    branch = info.branch,
+    root = info.root,
+    arg = info.arg,
+    note = info.note,
+    tree = info.tree,
+    commit = info.commit,
+    viewed_key = info.viewed_key,
+  }
+  changed_files = info.files
+  merge_base_oid = info.base_oid
+  base_oid = info.base_oid
+  -- Set both every time, so leaving a commit for another scope clears them.
+  head_oid = info.head_oid or ""
+  is_local_checkout = info.head_oid == nil
+  checked_files = {}
+  for path in pairs(info.viewed or {}) do
+    checked_files[path] = true
+  end
+
+  local key = table.concat({ info.root or "", info.branch or "", info.viewed_key or info.scope }, "\0")
+  local previous = changed_since_viewed_by_review[key] or {}
+  changed_since_viewed = {}
+  changed_since_viewed_by_review[key] = changed_since_viewed
+  local in_diff = {}
+  for _, f in ipairs(info.files or {}) do in_diff[f.path] = true end
+  for _, list in ipairs({ vim.tbl_keys(previous), info.changed_since_viewed or {} }) do
+    for _, path in ipairs(list) do
+      if in_diff[path] and not checked_files[path] then changed_since_viewed[path] = true end
+    end
+  end
+end
+
 -- ------- PR data loading -------
 
 function M.set_pr(data)
@@ -147,6 +217,7 @@ function M.set_pr(data)
 
   changed_files = pr.files.nodes
 
+  changed_since_viewed = {}
   checked_files = {}
   for _, f in ipairs(changed_files) do
     if get(f, "viewerViewedState", "") == "VIEWED" then
@@ -167,11 +238,21 @@ function M.set_pr(data)
   end
 end
 
+-- Called after every change to the threads (set_threads, set_thread), when
+-- set: the comments list (comments.lua) refreshes itself from it. reset()
+-- does not call it; closing the review clears the list itself.
+M.on_threads_changed = nil
+
+local function threads_changed()
+  if M.on_threads_changed then M.on_threads_changed() end
+end
+
 function M.set_threads(thread_nodes)
   threads = {}
   for _, t in ipairs(thread_nodes) do
     threads[t.id] = t
   end
+  threads_changed()
 end
 
 function M.get_threads() return threads end
@@ -182,6 +263,7 @@ end
 
 function M.set_thread(id, data)
   threads[id] = data
+  threads_changed()
 end
 
 function M.get_threads_for_file(path)
@@ -265,6 +347,8 @@ function M.reset()
   repo_remote = ""
   changed_files = {}
   checked_files = {}
+  -- Kept for the session: reopening the review shows them again.
+  changed_since_viewed = {}
   threads = {}
   pending_review_id = ""
   files_bufnr = -1
@@ -275,6 +359,8 @@ function M.reset()
   diff_path = ""
   is_local_checkout = false
   saved_win_opts = nil
+  scope = "pr"
+  local_info = {}
 end
 
 return M

@@ -5,6 +5,9 @@ local fixtures = require("test.fixtures")
 local state = require("gh_review.state")
 local files = require("gh_review.files")
 
+-- Written against the flat list at the bottom.
+require("gh_review.config").setup(h.classic())
+
 h.run_test("Files list: Open creates buffer with correct content", function()
   state.reset()
   state.set_pr(fixtures.mock_pr_data())
@@ -331,8 +334,7 @@ h.run_test("Files list: keymaps honour configuration", function()
   local stale = vim.fn.bufnr("gh-review://files")
   if stale ~= -1 then vim.cmd("silent! bwipeout! " .. stale) end
 
-  config.reset()
-  config.setup({ keymaps = { files = { toggle_viewed = "v", refresh = false } } })
+  config.setup(h.classic({ keymaps = { files = { toggle_viewed = "v", refresh = false } } }))
 
   state.reset()
   state.set_pr(fixtures.mock_pr_data())
@@ -353,7 +355,7 @@ h.run_test("Files list: keymaps honour configuration", function()
   h.assert_true(mapped("n", "q") ~= nil, "untouched default still mapped")
 
   files.close()
-  config.reset()
+  config.setup(h.classic())
 end)
 
 h.write_results("/tmp/gh_review_test_ui.txt")

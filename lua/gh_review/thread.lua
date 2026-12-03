@@ -8,13 +8,16 @@ local win = require("gh_review.win")
 
 local M = {}
 
+-- Highlights for the destination tag on each comment's author line.
+local TAG_NS = vim.api.nvim_create_namespace("gh_review_thread_tags")
+
 -- Render a configured lhs for display. <C-s> reads better as Ctrl-S, and this
 -- keeps the default separator byte-identical to what syntax/gh-review-thread.vim
 -- and the help file describe.
 local function key_hint(lhs)
   local ctrl = lhs:match("^<[Cc]%-(.)>$")
   if ctrl then return "Ctrl-" .. ctrl:upper() end
-  return lhs
+  return config.key_label(lhs)
 end
 
 -- The separator names the keys that act on the reply, so it has to follow
@@ -24,21 +27,19 @@ end
 local function reply_separator()
   local km = config.options.keymaps.thread
   local hints = {}
-  for _, pair in ipairs({ { km.submit, "submit" }, { km.resolve, "resolve" },
+  local submit_label = require("gh_review.pr_drafts").enabled() and "save draft" or "submit"
+  for _, pair in ipairs({ { km.submit, submit_label }, { km.resolve, "resolve" },
                           { km.close_insert, "cancel" } }) do
     if type(pair[1]) == "string" then
       hints[#hints + 1] = string.format("%s to %s", key_hint(pair[1]), pair[2])
     end
   end
+  local help = require("gh_review.help").hint("thread")
+  if help then hints[#hints + 1] = help end
   if #hints == 0 then
     return "── Reply below ──"
   end
   return "── Reply below (" .. table.concat(hints, ", ") .. ") ──"
-end
-
-local function format_date(iso_date)
-  -- "2024-01-15T10:30:00Z" -> "2024-01-15"
-  return (iso_date:gsub("T.*", ""))
 end
 
 local REACTION_EMOJI = {
@@ -83,11 +84,85 @@ local function get_reply_text(bufnr, reply_start)
   return table.concat(lines, "\n")
 end
 
+-- The window's banner: where what you write here goes, coloured by
+-- destination. It sits in the winbar, so it never scrolls away and is not
+-- part of the text you edit.
+local function set_banner(bufnr)
+  local winid = vim.fn.bufwinid(bufnr)
+  local text, hl, switchable = require("gh_review.destination").banner(
+    vim.b[bufnr].gh_review_agent_only, vim.b[bufnr].gh_review_agent_locked,
+    vim.b[bufnr].gh_review_is_resolved and require("gh_review.pr_drafts").is_draft_thread(vim.b[bufnr].gh_review_thread_id))
+  vim.b[bufnr].gh_review_banner = text
+  vim.b[bufnr].gh_review_banner_hl = hl
+  if winid == -1 then return end
+  local key = config.options.keymaps.thread.toggle_agent
+  local hint = ""
+  if switchable and type(key) == "string" then
+    hint = string.format(" %%#Comment#(%s to switch)%%*", (config.key_label(key):gsub("%%", "%%%%")))
+  end
+  vim.wo[winid].winbar = string.format("%%#%s# %s %%*", hl, text:gsub("%%", "%%%%")) .. hint
+end
+
+local function toggle_agent()
+  local bufnr = state.get_thread_bufnr()
+  if bufnr == -1 or not require("gh_review.pr_drafts").enabled() then return end
+  if vim.b[bufnr].gh_review_agent_locked then
+    print(vim.b[bufnr].gh_review_agent_only and "This thread is an agent note: its replies stay with the agent"
+      or "This thread is your draft: replies are published with it")
+    return
+  end
+  vim.b[bufnr].gh_review_agent_only = not vim.b[bufnr].gh_review_agent_only
+  set_banner(bufnr)
+end
+
+-- Save a comment in a local scope. It keeps the lines it covers, so the agent
+-- gets a quote even after the file moves on.
+-- In PR scope a comment goes to GitHub as a draft, or stays an agent note.
+local function submit_local_thread(body, path, line_num, start_line, side, agent_only)
+  local first = (start_line and start_line ~= vim.NIL) and start_line or line_num
+  local source = side == "LEFT" and state.get_left_bufnr() or state.get_right_bufnr()
+  local anchor = {}
+  if source ~= -1 and vim.fn.bufexists(source) == 1 then
+    anchor = vim.api.nvim_buf_get_lines(source, first - 1, math.min(line_num, first + 2), false)
+  end
+  -- A comment on a commit is tagged with it, so it shows only there and the
+  -- agent is told which commit its lines belong to.
+  local commit = state.get_local_info().commit
+  local t = require("gh_review.local_store").add_thread({
+    commit = commit and commit.key or nil,
+    commit_label = commit and require("gh_review.commits").label(commit) or nil,
+    path = path,
+    line = line_num,
+    startLine = first ~= line_num and first or nil,
+    diffSide = side,
+    anchor = anchor,
+    anchor_total = line_num - first + 1,
+    left_base = side == "LEFT" and state.get_merge_base_oid() or nil,
+    agent_only = (agent_only and not state.is_local_mode()) or nil,
+  }, body)
+  if state.is_local_mode() then
+    state.set_thread(t.id, t)
+    require("gh_review.diff").refresh_signs()
+    print("Comment saved")
+  else
+    require("gh_review.pr_drafts").refresh()
+    print(agent_only and "Agent note saved: it is never published"
+      or "Draft saved: :GHReviewSubmit publishes your drafts")
+  end
+  M.close_thread_buffer()
+end
+
 local function submit_new_thread(body, bufnr)
   local path = vim.b[bufnr].gh_review_path or ""
   local line_num = vim.b[bufnr].gh_review_line or 0
   local start_line = vim.b[bufnr].gh_review_start_line
   local side = vim.b[bufnr].gh_review_side or "RIGHT"
+
+  -- Local scopes and PR drafts both keep the comment on this machine.
+  if state.is_local_mode() or require("gh_review.pr_drafts").enabled() then
+    submit_local_thread(body, path, line_num, start_line, side, vim.b[bufnr].gh_review_agent_only)
+    return
+  end
 
   local vars = {
     pullRequestId = state.get_pr_id(),
@@ -211,6 +286,29 @@ local function submit_reply()
 
   if is_new then
     submit_new_thread(body, bufnr)
+  elseif state.is_local_mode() then
+    local t = require("gh_review.local_store").reply(thread_id, body)
+    if t then
+      -- Keep the thread where re-anchoring put it, not its saved line.
+      t = require("gh_review").reanchor(state.get_local_info().root, { t })[1]
+      state.set_thread(t.id, t)
+      require("gh_review.diff").refresh_signs()
+      print("Reply saved")
+      M.close_thread_buffer()
+    end
+  elseif require("gh_review.pr_drafts").enabled() then
+    local drafts = require("gh_review.pr_drafts")
+    local store = require("gh_review.local_store")
+    local agent_only = vim.b[bufnr].gh_review_agent_only
+    if drafts.is_draft_thread(thread_id) then
+      store.reply(thread_id, body)
+    else
+      store.add_reply(thread_id, vim.b[bufnr].gh_review_first_comment_id or "", body, agent_only)
+    end
+    drafts.refresh()
+    print(agent_only and "Agent note saved: it is never published"
+      or "Draft reply saved: :GHReviewSubmit publishes your drafts")
+    M.close_thread_buffer()
   elseif state.is_review_active() then
     submit_review_reply(body, bufnr)
   else
@@ -228,6 +326,28 @@ local function toggle_resolve()
   end
 
   local is_resolved = vim.b[bufnr].gh_review_is_resolved or false
+
+  if state.is_local_mode() then
+    local t = require("gh_review.local_store").set_resolved(thread_id, not is_resolved)
+    if t then
+      -- Keep the thread where re-anchoring put it, not its saved line.
+      t = require("gh_review").reanchor(state.get_local_info().root, { t })[1]
+      state.set_thread(t.id, t)
+      require("gh_review.diff").refresh_signs()
+      print(is_resolved and "Thread unresolved" or "Thread resolved")
+      M.close_thread_buffer()
+    end
+    return
+  end
+  -- A draft thread exists only here: resolving it leaves it out of publishing.
+  if require("gh_review.pr_drafts").is_draft_thread(thread_id) then
+    require("gh_review.local_store").set_resolved(thread_id, not is_resolved)
+    require("gh_review.pr_drafts").refresh()
+    print(is_resolved and "Draft unresolved" or "Draft resolved (won't be published)")
+    M.close_thread_buffer()
+    return
+  end
+
   local mutation = is_resolved and graphql.MUTATION_UNRESOLVE_THREAD or graphql.MUTATION_RESOLVE_THREAD
   local action = is_resolved and "Unresolving" or "Resolving"
 
@@ -269,11 +389,13 @@ local ACTIONS = {
     { "i", function() vim.cmd("stopinsert") submit_reply() end, "Submit reply" },
   },
   resolve = { { "n", toggle_resolve, "Toggle resolved" } },
+  toggle_agent = { { "n", toggle_agent, "Switch between GitHub draft and agent note (PR)" } },
   close   = { { "n", function() M.close_thread_buffer() end, "Close thread" } },
   close_insert = {
     { "n", function() M.close_thread_buffer() end, "Close thread" },
     { "i", function() vim.cmd("stopinsert") M.close_thread_buffer() end, "Close thread" },
   },
+  help = { { "n", function() require("gh_review.help").open() end, "Show keys and commands" } },
 }
 
 function M.omnifunc(findstart, base)
@@ -317,11 +439,13 @@ local function show_thread(t)
   -- Build buffer content
   local lines = {}
 
+  local header
   if is_new then
-    lines[#lines + 1] = string.format("New comment on %s:%d  [New]", path, line_num)
+    header = string.format("New comment on %s:%d  [New]", path, line_num)
   else
-    lines[#lines + 1] = string.format("Thread on %s:%d  [%s]", path, line_num, status_label)
+    header = string.format("Thread on %s:%d  [%s]", path, line_num, status_label)
   end
+  lines[#lines + 1] = header
   lines[#lines + 1] = string.rep("─", 60)
 
   -- Show code context (the line(s) being commented on)
@@ -344,12 +468,12 @@ local function show_thread(t)
   lines[#lines + 1] = string.rep("─", 60)
   lines[#lines + 1] = ""
 
-  -- Show existing comments
+  -- Show existing comments, each author line tagged with where it went.
+  local tags = {}
   for _, c in ipairs(comments) do
-    local author_obj = state.get(c, "author", {})
-    local author = state.get(author_obj, "login", "unknown")
-    local created = format_date(state.get(c, "createdAt", ""))
-    lines[#lines + 1] = string.format("%s (%s):", author, created)
+    local author_line, tag_col, tag_hl = require("gh_review.destination").author_line(t, c)
+    lines[#lines + 1] = author_line
+    tags[#tags + 1] = { #lines, tag_col, tag_hl }
     local body = state.get(c, "body", "")
     body = body:gsub("\r", "")
     local body_lines = vim.split(body, "\n", { plain = true })
@@ -392,6 +516,7 @@ local function show_thread(t)
   vim.bo[bufnr].swapfile = false
   vim.bo[bufnr].filetype = "gh-review-thread"
   local winid = vim.fn.win_getid()
+  win.no_folds(winid)
   vim.wo[winid].signcolumn = "no"
   vim.wo[winid].wrap = true
   vim.wo[winid].winfixheight = true
@@ -409,6 +534,18 @@ local function show_thread(t)
   vim.b[bufnr].gh_review_reply_start = reply_start
   vim.b[bufnr].gh_review_is_new = is_new
   vim.b[bufnr].gh_review_is_resolved = is_resolved
+  -- Where what you write goes. Replies on your own draft or agent-note thread
+  -- go wherever the thread goes, so the switch is locked there.
+  vim.b[bufnr].gh_review_agent_only = t.agent_only and true or false
+  vim.b[bufnr].gh_review_agent_locked = (t.agent_only or require("gh_review.pr_drafts").is_draft_thread(thread_id))
+    and true or false
+  -- Always set: :split copied the diff pane's winbar into this window.
+  set_banner(bufnr)
+  vim.api.nvim_buf_clear_namespace(bufnr, TAG_NS, 0, -1)
+  for _, tag in ipairs(tags) do
+    local text = lines[tag[1]]
+    vim.api.nvim_buf_set_extmark(bufnr, TAG_NS, tag[1] - 1, tag[2], { end_col = #text, hl_group = tag[3] })
+  end
 
   -- Store the first comment id (needed for REST reply)
   if #comments > 0 then
@@ -503,5 +640,9 @@ function M.close_thread_buffer()
     vim.cmd([[execute "normal! \<C-e>\<C-y>"]])
   end
 end
+
+
+-- For the `?` help, which lists what each surface maps.
+M.ACTIONS = ACTIONS
 
 return M
