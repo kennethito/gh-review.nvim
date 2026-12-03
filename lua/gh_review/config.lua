@@ -376,6 +376,21 @@ function M.forget_files_position()
   auto_position = nil
 end
 
+-- A configured key as the user types it, for help, hints and winbars:
+-- <leader> and <localleader> become the key they stand for (mapleader " " is
+-- <Space>; unset is Vim's default, a backslash).
+function M.key_label(lhs)
+  local function leader(value)
+    if value == nil or value == "" then return "\\" end
+    return vim.fn.keytrans(value)
+  end
+  local label = lhs:gsub("<[Ll][Ee][Aa][Dd][Ee][Rr]>", function() return leader(vim.g.mapleader) end)
+  label = label:gsub("<[Ll][Oo][Cc][Aa][Ll][Ll][Ee][Aa][Dd][Ee][Rr]>", function()
+    return leader(vim.g.maplocalleader)
+  end)
+  return label
+end
+
 -- Apply a module's ACTIONS declaration to a buffer using the configured keys.
 -- `actions` maps an action name to a list of { mode, handler, desc } triples;
 -- one action may own several mappings across modes with distinct handlers.

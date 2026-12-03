@@ -17,7 +17,7 @@ local TAG_NS = vim.api.nvim_create_namespace("gh_review_thread_tags")
 local function key_hint(lhs)
   local ctrl = lhs:match("^<[Cc]%-(.)>$")
   if ctrl then return "Ctrl-" .. ctrl:upper() end
-  return lhs
+  return config.key_label(lhs)
 end
 
 -- The separator names the keys that act on the reply, so it has to follow
@@ -98,7 +98,7 @@ local function set_banner(bufnr)
   local key = config.options.keymaps.thread.toggle_agent
   local hint = ""
   if switchable and type(key) == "string" then
-    hint = string.format(" %%#Comment#(%s to switch)%%*", key:gsub("%%", "%%%%"))
+    hint = string.format(" %%#Comment#(%s to switch)%%*", (config.key_label(key):gsub("%%", "%%%%")))
   end
   vim.wo[winid].winbar = string.format("%%#%s# %s %%*", hl, text:gsub("%%", "%%%%")) .. hint
 end

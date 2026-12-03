@@ -642,6 +642,7 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_turn.lua`       | Status folding, turn edges, snapshots, watcher, baseline ref precedence |
 | `test_autorefresh.lua` | Focus, window-entry and save reloads, debounce, unchanged skip, `gR`, options |
 | `test_files_position.lua` | Layout defaults, `files_position = "auto"` left/bottom by width, threshold, decided once per review, fixed positions, `P` after auto, validation |
+| `test_review_api.lua` | `is_open`, `toggle` / `:GHReviewToggle` from the diff pane (view, files, stack, tree, position), unknown names, `jump_thread`, the no-review messages |
 | `test_viewed.lua`     | Local viewed fingerprints: stored blobs, unticking with `[~]` on change (added, deleted, renamed), unrelated changes, re-tick, revert, legacy `true`, moved base, autorefresh, folder rows, commit scope |
 | `test_stack_build.lua` | Generator on a Lua fixture repo: statuses, callers, dynamic edges, recursion, grouping, shared, limits, cache |
 | `test_stack_elixir.lua` | Elixir adapter (skipped without the parser): heads, arities, aliases, imports, captures, pipes, triples, test frames, data keys |

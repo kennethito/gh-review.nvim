@@ -278,7 +278,7 @@ function M.key_hint()
   local help = require("gh_review.help").hint("files")
   if help then parts[#parts + 1] = help end
   if type(keys.toggle_stack) == "string" then
-    parts[#parts + 1] = keys.toggle_stack .. (mode == "stack" and " file list" or " stack view")
+    parts[#parts + 1] = config.key_label(keys.toggle_stack) .. (mode == "stack" and " file list" or " stack view")
   end
   return table.concat(parts, " · ")
 end

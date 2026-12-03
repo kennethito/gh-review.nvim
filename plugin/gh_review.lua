@@ -52,6 +52,11 @@ vim.api.nvim_create_user_command("GHReviewTurn", function()
   require("gh_review").mark_turn()
 end, { nargs = 0, desc = "Mark the last-turn baseline now" })
 
+vim.api.nvim_create_user_command("GHReviewToggle", function(opts)
+  require("gh_review").toggle(opts.args)
+end, { nargs = 1, desc = "Switch the open review's view | files | stack | tree | position",
+  complete = function() return require("gh_review").TOGGLE_NAMES end })
+
 vim.api.nvim_create_user_command("GHReviewFiles", function()
   require("gh_review").toggle_files()
 end, { nargs = 0, desc = "Toggle the files list" })

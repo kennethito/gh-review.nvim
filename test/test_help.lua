@@ -137,4 +137,27 @@ h.run_test("The comment buffer opened from a folding window shows every line", f
   vim.o.foldmethod, vim.o.foldlevel, vim.o.shiftwidth = "manual", 0, 8
 end)
 
+h.run_test("Leader keys show as the key they stand for, in the help and hints", function()
+  local saved_leader, saved_local = vim.g.mapleader, vim.g.maplocalleader
+  vim.g.mapleader = " "
+  config.setup({ keymaps = { diff = { comment = "<leader>rc", help = "<leader>r?" },
+    files = { toggle_stack = "<LocalLeader>s" }, thread = { toggle_agent = "<Leader>ra" } } })
+  local text = table.concat(help.lines(), "\n")
+  h.assert_match("\n  <Space>rc%s+", text)
+  h.assert_false(text:find("<leader>", 1, true) ~= nil, "no raw <leader> left")
+  h.assert_equal("<Space>r? help", help.hint("diff"))
+  h.assert_match("<Space>r%? help", help.winbar_hint("diff"))
+  -- No maplocalleader: Vim's default backslash.
+  vim.g.maplocalleader = nil
+  h.assert_equal("\\s", config.key_label("<LocalLeader>s"))
+  h.assert_match("\\s stack view", files.key_hint())
+  vim.g.maplocalleader = ","
+  h.assert_equal(",s", config.key_label("<localleader>s"))
+  vim.g.mapleader = nil
+  h.assert_equal("\\rc", config.key_label("<leader>rc"))
+  h.assert_equal("<C-s>", config.key_label("<C-s>"), "other keys unchanged")
+  vim.g.mapleader, vim.g.maplocalleader = saved_leader, saved_local
+  config.setup({ keymaps = { files = { toggle_stack = "X" }, diff = { preview = false } } })
+end)
+
 h.write_results("/tmp/gh_review_test_help.txt")

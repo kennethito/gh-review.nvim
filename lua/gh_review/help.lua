@@ -29,7 +29,7 @@ local function surface_lines(surface, title, module)
         if MODE_NAMES[binding[1]] then modes[#modes + 1] = MODE_NAMES[binding[1]] end
       end
       if #modes > 0 then desc = string.format("%s (also %s)", desc, table.concat(modes, ", ")) end
-      entries[#entries + 1] = { lhs, desc }
+      entries[#entries + 1] = { config.key_label(lhs), desc }
     end
   end
   table.sort(entries, function(a, b) return a[2] < b[2] end)
@@ -102,7 +102,7 @@ end
 function M.hint(surface)
   local lhs = config.options.keymaps[surface].help
   if type(lhs) ~= "string" then return nil end
-  return lhs .. " help"
+  return config.key_label(lhs) .. " help"
 end
 
 -- A winbar tail pointing at the help, greyed. Empty when the key is disabled.

@@ -1171,6 +1171,54 @@ function M.mark_turn()
   end
 end
 
+-- Whether a review (PR or local) is open.
+function M.is_open()
+  return state.is_local_mode() or state.get_pr_id() ~= "" or state.get_files_bufnr() ~= -1
+end
+
+local function no_review()
+  print("No review open: :GHReview opens one")
+end
+
+-- What M.toggle switches, by name. Each works from any window of the review.
+local TOGGLES = {
+  view = function() diff.toggle_view() end,          -- unified / side by side
+  files = function() files.toggle() end,             -- files list shown / hidden
+  stack = function()                                 -- stack view / file list
+    if state.get_files_bufnr() == -1 or vim.fn.bufwinid(state.get_files_bufnr()) == -1 then files.open() end
+    files.toggle_stack()
+  end,
+  tree = function()                                  -- folder tree / flat list
+    files.toggle_tree()
+    if files.mode() ~= "files" then print("Files list: " .. config.options.files_view .. " (shown in the file list)") end
+  end,
+  position = function() files.toggle_position() end, -- files list left / bottom
+}
+M.TOGGLE_NAMES = { "view", "files", "stack", "tree", "position" }
+
+-- Switch one part of the open review's layout: "view", "files", "stack",
+-- "tree" or "position" (what gu, gf, s, T and P do in their own windows).
+function M.toggle(what)
+  local fn = TOGGLES[what]
+  if not fn then
+    vim.notify("[gh-review] Unknown toggle " .. tostring(what) .. " (expected "
+      .. table.concat(M.TOGGLE_NAMES, ", ") .. ")", vim.log.levels.ERROR)
+    return
+  end
+  if not M.is_open() then return no_review() end
+  fn()
+end
+
+-- Next (dir = 1) or previous (-1) thread, from a review diff pane.
+function M.jump_thread(dir)
+  if not M.is_open() then return no_review() end
+  if not vim.b.gh_review_diff then
+    print("Not in a review diff")
+    return
+  end
+  diff.jump_thread(dir)
+end
+
 -- Statusline component for integration with statusline plugins.
 function M.statusline()
   if state.is_local_mode() then

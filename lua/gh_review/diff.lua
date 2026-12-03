@@ -1096,17 +1096,23 @@ function M.open(path, opts)
   fetch_contents(base_oid, head_oid, path, opts and opts.line or nil, open_seq, opts and opts.side or nil)
 end
 
+-- The goto_file key as configured, for its messages.
+local function goto_file_key()
+  local lhs = config.options.keymaps.diff.goto_file
+  return type(lhs) == "string" and config.key_label(lhs) or "Go to file"
+end
+
 function M.goto_file()
   if state.get_scope() == "commit" then
-    print("gF is not available when reviewing a commit: the head pane is the file as that commit has it")
+    print(goto_file_key() .. " is not available when reviewing a commit: the head pane is the file as that commit has it")
     return
   end
   if not state.is_local_checkout() then
-    print("gF requires a local checkout review")
+    print(goto_file_key() .. " requires a local checkout review")
     return
   end
   if get_current_side() ~= "RIGHT" then
-    print("gF works from the right (head) buffer only")
+    print(goto_file_key() .. " works from the right (head) buffer only")
     return
   end
 
@@ -1228,6 +1234,12 @@ end
 
 -- For the `?` help, which lists what each surface maps.
 M.ACTIONS = ACTIONS
+
+-- Jump to the next (dir = 1) or previous (-1) thread in the review diff pane
+-- the cursor is in, like ]t / [t.
+function M.jump_thread(dir)
+  if dir < 0 then jump_to_prev_thread() else jump_to_next_thread() end
+end
 
 -- ------- Following jumps out of the head pane -------
 

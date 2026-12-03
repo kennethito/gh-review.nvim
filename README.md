@@ -147,6 +147,8 @@ require("gh_review").setup({
 })
 ```
 
+Keys may use `<leader>` and `<localleader>` (e.g. `comment = "<leader>rc"`). The help, the winbars and the hints show them as the key you press: `<Space>rc` when `mapleader` is a space, `\rc` when it is unset.
+
 ### Keymaps
 
 A mapping is either a string, which remaps it, or `false`, which drops it.
@@ -315,6 +317,7 @@ gF                      Jump to the file with LSP (checkout only)
 |--------------------|---------------------------------------------------------------|
 | `:GHReview`        | Open a PR (auto-detect, by number, or by URL)                 |
 | `:GHReviewFiles`   | Toggle the changed files list                                 |
+| `:GHReviewToggle`  | Switch the open review's `view` (unified / side by side), `files` (list shown / hidden), `stack`, `tree` or `position`, from any window |
 | `:GHReviewStart`   | Start a pending review (optional — `:GHReviewSubmit` works without it) |
 | `:GHReviewSubmit`  | Submit a review (Comment / Approve / Request changes)         |
 | `:GHReviewDiscard` | Discard the pending review and all its pending comments       |
@@ -416,6 +419,16 @@ require("gh_review").statusline()
 ```
 
 Returns `""` when no review is active, or a summary like `PR #42 · reviewing · 4 threads`. Use it in lualine, heirline, or any statusline plugin.
+
+## Lua API for your own maps
+
+For global maps (e.g. under a `<leader>` prefix) that act on the open review from any window:
+
+- `require("gh_review").is_open()`: whether a review is open.
+- `require("gh_review").toggle(what)`: what `:GHReviewToggle` does; `what` is `"view"`, `"files"`, `"stack"`, `"tree"` or `"position"`.
+- `require("gh_review").jump_thread(dir)`: next (`1`) or previous (`-1`) thread, like `]t` / `[t`, from a review diff pane.
+
+The last two only print a message when no review is open (or, for `jump_thread`, outside a diff pane). The commands (`:GHReviewScope`, `:GHReviewSend`, ...) cover the rest; `:GHReviewScope <scope>` opens that scope when no review is open and switches the open one otherwise.
 
 ## Comparison with other plugins
 
