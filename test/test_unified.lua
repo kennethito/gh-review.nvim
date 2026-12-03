@@ -121,6 +121,37 @@ h.run_test("Unified: one window on the real head file, nothing in diff mode", fu
   h.assert_match("unified", vim.wo[vim.fn.bufwinid(right)].winbar)
 end)
 
+h.run_test("Unified: the hidden base buffer is never entered, so the last BufEnter is the head", function()
+  diff.close_diff()
+  -- What plugins tracking the current buffer from BufEnter (which-key) see.
+  local entered = {}
+  local au = vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter" }, {
+    callback = function(ev) entered[#entered + 1] = { ev.event, ev.buf } end,
+  })
+  diff.open("d.txt")
+  wait_unified()
+  vim.api.nvim_del_autocmd(au)
+  local left, right = state.get_left_bufnr(), state.get_right_bufnr()
+  for _, e in ipairs(entered) do
+    h.assert_true(e[2] ~= left, e[1] .. " fired for the base buffer")
+  end
+  local last_enter
+  for _, e in ipairs(entered) do
+    if e[1] == "BufEnter" then last_enter = e[2] end
+  end
+  h.assert_equal(right, last_enter, "the head buffer is the last one entered")
+  h.assert_equal(right, vim.api.nvim_get_current_buf())
+  h.assert_true(vim.api.nvim_buf_is_loaded(left), "the base buffer is loaded")
+  h.assert_equal("sea", vim.api.nvim_buf_get_lines(left, 0, 1, false)[1], "with the base content")
+  h.assert_equal("txt", vim.bo[left].syntax, "and its syntax")
+  h.assert_match("gh%-review://LEFT/d%.txt$", vim.api.nvim_buf_get_name(left))
+  diff.open("d.txt")
+  wait_unified()
+  h.assert_equal(left, state.get_left_bufnr(), "reopening reuses the base buffer")
+  diff.open("a.txt")
+  wait_unified()
+end)
+
 h.run_test("Unified: the winbar points at the help unless its key is disabled", function()
   local winbar = vim.wo[vim.fn.bufwinid(state.get_right_bufnr())].winbar
   h.assert_match("%%#Comment#· g%? help%%%*$", winbar)

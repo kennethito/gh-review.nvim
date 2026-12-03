@@ -676,7 +676,9 @@ local function setup_diff_buffer(bufnr, name, path, content, real_file)
     local ext = vim.fn.fnamemodify(path, ":e")
     if ext and ext ~= "" then
       local syn = syntax_map[ext] or ext
-      vim.cmd("setlocal syntax=" .. syn)
+      -- Set on the buffer, not with :setlocal, so this never has to make the
+      -- buffer current (see the unified view's hidden base buffer).
+      vim.bo[bufnr].syntax = syn
     end
   end
 
@@ -816,12 +818,22 @@ local function show_diff(path, left_content, right_content, line, side)
 
   if M.view_mode() == "unified" then
     -- The base buffer still exists, unshown: base-side comments read their
-    -- code context from it.
-    local left_bufnr = vim.fn.bufnr(left_name, true)
+    -- code context from it. It is created loaded and never entered: filling
+    -- an unloaded buffer (bufnr(name, true)) or setting it up through
+    -- nvim_buf_call loads it in a hidden window, which fires BufEnter for it
+    -- and none for the head buffer on the way back. Plugins that track the
+    -- current buffer from BufEnter then think the base buffer is current;
+    -- which-key, for one, stopped restoring its <leader> trigger in the head
+    -- pane after an LSP attached there, so <Space> fell through to the motion.
+    local left_bufnr = vim.fn.bufnr(left_name)
+    if left_bufnr == -1 then
+      left_bufnr = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_name(left_bufnr, left_name)
+    elseif not vim.api.nvim_buf_is_loaded(left_bufnr) then
+      vim.fn.bufload(left_bufnr)
+    end
     state.set_left_bufnr(left_bufnr)
-    vim.api.nvim_buf_call(left_bufnr, function()
-      setup_diff_buffer(left_bufnr, left_name, path, left_content)
-    end)
+    setup_diff_buffer(left_bufnr, left_name, path, left_content)
     return M.show_unified(path, left_bufnr, right_bufnr, line, side)
   end
 
