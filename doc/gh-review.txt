@@ -530,6 +530,11 @@ s                       Toggle the stack view (|gh-review-stack|).
                         stacks; folds survive redraws.  The fold column
                         shows ▾ (open) and ▸ (folded); a folded frame
                         keeps its line and adds "··· N frames".
+a                       Stack view: parameter names, or the arity
+                        (`Quota.credits/2`).  Lasts for the session.
+C                       Stack view: compact rows (short module names, the
+                        file only when it changes) or full ones.  Lasts for
+                        the session.
 P                       Move the list between the bottom and the left (for
                         the session, also from `files_position = "auto"`).
 ?                       Show every key (files list, diff, comment buffer,
@@ -553,13 +558,13 @@ For your own global maps that act on the open review from any window:
     require("gh_review").toggle(what)       as |:GHReviewToggle|
     require("gh_review").jump_thread(dir)   next (1) / previous (-1)
                                             thread, from a review diff pane
+    require("gh_review").comments()         as |:GHReviewComments|
 
 `toggle`, `jump_thread` and `comments` only print a message when no review
 is open.
 
 Example with lualine: >lua
 
-    require("gh_review").comments()         as |:GHReviewComments|
     require("lualine").setup({
       sections = {
         lualine_x = { require("gh_review").statusline },
@@ -651,6 +656,8 @@ Defaults, by surface: >lua
       scope_commit      = "c",
       toggle_stack      = "s",
       toggle_fold       = "<Tab>",
+      toggle_params     = "a",
+      toggle_compact    = "C",
       toggle_position   = "P",
       toggle_tree       = "T",
       help              = "?",
@@ -753,6 +760,10 @@ STACK AND LAYOUT ~
       max_depth = 12,          caller levels walked
       max_frames = 400,        functions visited before giving up
       max_context_hops = 3,    unchanged functions climbed above changes
+      compact = true,          short module names, the file only when it
+                               changes (`C` switches it)
+      params = false,          the arity (Quota.credits/1); true:
+                               parameter names (`a` switches it)
     },
     pr_drafts = true,          keep PR comments local (|gh-review-drafts|)
     diff_view = "unified",     or "split" (side by side; |gh-review-unified|)
@@ -914,6 +925,17 @@ removed one on the base side of its diff, and one in an unchanged file (a
 caller on the way to the change) as the plain file at that line.  In the diff, `]s` and `[s` step
 through the changed functions in stack order, and the same marks show as
 virtual text (|gh-review-stack-opts| `notes`).
+
+Compact rows (`C`, |gh-review-stack-opts| `compact`): each module shows as
+the shortest dotted suffix that no other module in the view ends with
+(`Data.Action.Assistant.Thread` and `Schema.Thread` become `Assistant.Thread`
+and `Schema.Thread`; a lone `Data.Action.Assistant.Quota` is `Quota`), and a
+frame in the same file as the frame row above it shows only `:95`.  A row
+after a section, entry, file or hunk row shows its file again.  Names
+without dots stay as they are.  The winbar shows the full name and path of
+the row under the cursor while anything is shortened.  `a` shows the arity
+instead of the parameters, `Quota.credits/2`: a default parameter counts,
+and a destructured one counts once.
 
 How it is built: changed functions come from parsing each changed file at
 its base and head and comparing each function's own text.  Callers are

@@ -280,7 +280,32 @@ function M.key_hint()
   if type(keys.toggle_stack) == "string" then
     parts[#parts + 1] = config.key_label(keys.toggle_stack) .. (mode == "stack" and " file list" or " stack view")
   end
+  if mode == "stack" then
+    if type(keys.toggle_params) == "string" then parts[#parts + 1] = config.key_label(keys.toggle_params) .. " params" end
+    if type(keys.toggle_compact) == "string" then parts[#parts + 1] = config.key_label(keys.toggle_compact) .. " compact" end
+  end
   return table.concat(parts, " · ")
+end
+
+-- Whether update_winbar last set the files window's winbar.
+local winbar_on = false
+
+-- The stack view's winbar: the full name and place of the row under the
+-- cursor, while compact or arity-only rows shorten them. Cleared otherwise.
+function M.update_winbar()
+  local bufnr = state.get_files_bufnr()
+  local winid = bufnr ~= -1 and vim.fn.bufwinid(bufnr) or -1
+  if winid == -1 then return end
+  local text = nil
+  if mode == "stack" then
+    text = require("gh_review.stack.view").winbar_text(items[vim.api.nvim_win_get_cursor(winid)[1]])
+  end
+  if text then
+    vim.wo[winid].winbar = " " .. text:gsub("%%", "%%%%")
+  elseif winbar_on then
+    vim.wo[winid].winbar = ""
+  end
+  winbar_on = text ~= nil
 end
 
 local function render()
@@ -370,6 +395,7 @@ local function render()
     local row = math.min(math.max(4, cursor[1]), line_count)
     vim.api.nvim_win_set_cursor(winid, { row, cursor[2] })
   end
+  M.update_winbar()
 end
 
 -- Mark each of `paths` viewed or not, locally at once, then on GitHub (one
@@ -595,6 +621,19 @@ local function refresh_and_render()
   require("gh_review").refresh_threads()
 end
 
+-- Switch the stack view's `params` (parameters / arity) or `compact` (short
+-- module names, the file only when it changes) for the session. The rows stay
+-- where they are, so the cursor keeps its row.
+function M.toggle_stack_display(what)
+  local view = require("gh_review.stack.view")
+  local on = not view.display()[what]
+  view.set_display({ [what] = on })
+  if mode ~= "stack" then
+    print(string.format("Stack view: %s %s", what == "params" and "parameters" or "compact rows", on and "on" or "off"))
+  end
+  M.rerender()
+end
+
 -- Action declaration for the files list. Drives both keymap application and
 -- the README/help mapping tables. M.close is referenced through a closure
 -- because it is defined further down the module.
@@ -612,6 +651,9 @@ local ACTIONS = {
   scope_commit      = { { "n", function() require("gh_review").pick_commit() end, "Scope: pick a commit or range" } },
   toggle_stack      = { { "n", function() M.toggle_stack() end, "Toggle stack view" } },
   toggle_fold       = { { "n", function() vim.cmd("silent! normal! za") end, "Fold or unfold a frame or folder" } },
+  toggle_params     = { { "n", function() M.toggle_stack_display("params") end, "Stack view: parameters / arity" } },
+  toggle_compact    = { { "n", function() M.toggle_stack_display("compact") end,
+    "Stack view: short module names, file only when it changes" } },
   toggle_tree       = { { "n", function() M.toggle_tree() end, "Toggle flat list / folder tree" } },
   toggle_position   = { { "n", function() M.toggle_position() end, "Move list left/bottom" } },
   help              = { { "n", function() require("gh_review.help").open() end, "Show keys and commands" } },
@@ -644,6 +686,9 @@ local function setup_buffer()
 
   -- Keymaps
   config.apply_keymaps(bufnr, "files", ACTIONS)
+  local group = vim.api.nvim_create_augroup("gh_review_files_winbar", { clear = false })
+  vim.api.nvim_clear_autocmds({ group = group, buffer = bufnr })
+  vim.api.nvim_create_autocmd("CursorMoved", { group = group, buffer = bufnr, callback = function() M.update_winbar() end })
 end
 
 function M.open()

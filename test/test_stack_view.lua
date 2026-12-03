@@ -9,6 +9,8 @@ local view = require("gh_review.stack.view")
 local config = require("gh_review.config")
 
 config.setup(h.classic({ turn = { watch = false } }))
+-- Full module names and every row's file: test_stack_compact.lua covers compact rows.
+view.set_display({ compact = false, params = true })
 local dir = repo.stack_repo()
 vim.cmd.cd(dir)
 
@@ -47,7 +49,7 @@ h.run_test("s switches to the stack view, building in the background", function(
   repo.wait_for(function() return view.result() ~= nil end, "the stack build")
   local lines = buf_lines()
   h.assert_match("^Branch", lines[1])
-  h.assert_match("^Stacks: %d+ entr.*   %? help · s file list$", lines[2])
+  h.assert_match("^Stacks: %d+ entr.*   %? help · s file list · a params · C compact$", lines[2])
   h.assert_match("⚠", lines[3])
   h.assert_true(line_matching("^  app%.entry%.start%([%w, ]*%)") ~= nil)
 end)

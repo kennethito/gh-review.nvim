@@ -24,6 +24,9 @@ M.defaults = {
     max_depth = 12,
     max_frames = 400,
     max_context_hops = 3,   -- unchanged frames climbed above changed code
+    -- How rows start; the files list's keys switch them for the session.
+    compact = true,         -- shortest unique module names, the file only when it changes
+    params = false,         -- the arity, Quota.credits/1; true shows parameter names
   },
   -- Save PR comments and replies on this machine until :GHReviewSubmit
   -- publishes them; false posts each one to GitHub when you write it.
@@ -90,6 +93,8 @@ M.defaults = {
       scope_commit      = "c",
       toggle_stack      = "s",
       toggle_fold       = "<Tab>",
+      toggle_params     = "a",  -- stack view
+      toggle_compact    = "C",  -- stack view
       toggle_position   = "P",
       toggle_tree       = "T",
       help              = "?",
@@ -249,6 +254,7 @@ end
 local STACK_TYPES = {
   notes = "boolean", data_edges = "boolean", tests = "boolean",
   max_depth = "number", max_frames = "number", max_context_hops = "number",
+  compact = "boolean", params = "boolean",
 }
 
 local function validate_stack(stack)

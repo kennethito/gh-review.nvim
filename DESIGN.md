@@ -606,6 +606,19 @@ guides take `GHReviewStackGuide` (links to `NonText`). Folding reads `row.depth`
 `target` use line numbers, so none of them read columns. `view.render({ result, rows })` draws given
 rows instead of the review's build, for tests.
 
+Compact rows: `view.display()` holds `{ compact, params }` for the session, starting from
+`stack.compact` / `stack.params`; the files list's `a` and `C` (`toggle_params`, `toggle_compact`) flip
+one and re-render. Neither changes the number of rows, so render's cursor clamp keeps the cursor on its
+row. With `compact`, `rows.short_modules(rows.modules(rows))` maps every module on a row to its shortest
+dotted suffix that no other module there ends with (grown a segment at a time), and a frame row whose
+`path` equals the frame row directly above it shows `:line` only; any other row kind in between resets
+that. `rows.frame_label(node, { module, params })` draws the label (`params = false`: `/#params`, each
+parameter once, defaults and destructured ones included; nodes without known parameters keep the
+`min..max` arity). Each frame and entry item carries `full` (unshortened label, repo path, line); while
+anything is hidden `files.update_winbar()` (after each render and on `CursorMoved` in the files buffer)
+puts it in the files window's winbar, `" "` on other rows so the list does not jump, and clears the
+winbar otherwise. `rows.to_text` (debugging) keeps the full labels.
+
 ## PR drafts (`pr_drafts.lua`)
 
 With `pr_drafts` (default), PR comments go to the same `local_store` local scopes use, at a path keyed by
@@ -666,6 +679,7 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_turn.lua`       | Status folding, turn edges, snapshots, watcher, baseline ref precedence |
 | `test_autorefresh.lua` | Focus, window-entry and save reloads, debounce, unchanged skip, `gR`, options |
 | `test_files_position.lua` | Layout defaults, `files_position = "auto"` left/bottom by width, threshold, decided once per review, fixed positions, `P` after auto, validation |
+| `test_comments.lua`   | `:GHReviewComments`: no review, entries across files sorted, tags (draft, agent, resolved, outdated, base, sent / not sent, draft reply), reply counts, `<CR>` routes to `diff.open`, replace in place, other lists untouched, current entry kept, emptied on close, refresh on save / refresh / reload / scope switch, `:cc` / `:cnext` / `:cprev` into the base and head panes (real file and commit scratch pane, from the list window, unified view), `<CR>` on another list |
 | `test_review_api.lua` | `is_open`, `toggle` / `:GHReviewToggle` from the diff pane (view, files, stack, tree, position), unknown names, `jump_thread`, the no-review messages |
 | `test_reload_guard.lua` | Reloads recorded (checktime, `:e!`), undo past a reload then write (prompt, cancel keeps the file, confirm writes and resets), a new branch after undoing past it, undo/redo after it, no reload, typed `:w`, `<cmd>w<cr>`, `:wa`, the switch and its validation, unmarked buffers, head buffers marked in both views and after close |
 | `test_viewed.lua`     | Local viewed fingerprints: stored blobs, unticking with `[~]` on change (added, deleted, renamed), unrelated changes, re-tick, revert, legacy `true`, moved base, autorefresh, folder rows, commit scope |
@@ -674,10 +688,10 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_pr_drafts.lua`  | Drafts with GraphQL stubbed: nothing sent on `:w`, reply drafts, reload, publish order and arguments, partial failure, upload-only, discard, `pr_drafts = false` |
 | `test_unified.lua`    | Hunk mapping, folds, real-file head, highlights and removed lines, `]c`, base-side comments, `gu` both ways, cleanup |
 | `test_help.lua`       | `?` float: configured keys per surface, disabled keys omitted, command descriptions, close/toggle |
+| `test_stack_compact.lua` | Compact stack rows: suffix uniqueness and a collision, file elision after headers and on `↪` rows, arity with a default and a destructured parameter, non-dotted labels, config defaults and validation, the winbar full name, `a` / `C` keeping the cursor row, the choice kept across modes, the help |
 | `test_stack_view.lua` | Stack mode in the files list: build, folds, `<CR>`, see-above jumps, diff notes, `]s`, `P`, no-checkout message |
 
 Headless Neovim constraints:
 - `startinsert` crashes in headless mode; tests pass body content directly to `open_new()` instead.
 - `vim.o.hidden = true` is needed so tests can switch away from modified buffers without triggering E37.
-| `test_comments.lua`   | `:GHReviewComments`: no review, entries across files sorted, tags (draft, agent, resolved, outdated, base, sent / not sent, draft reply), reply counts, `<CR>` routes to `diff.open`, replace in place, other lists untouched, current entry kept, emptied on close, refresh on save / refresh / reload / scope switch, `:cc` / `:cnext` / `:cprev` into the base and head panes (real file and commit scratch pane, from the list window, unified view), `<CR>` on another list |
 - `bufhidden=hide` is needed to keep buffer content alive when switching windows.

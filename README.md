@@ -64,6 +64,8 @@ require("gh_review").setup({
     max_depth = 12,
     max_frames = 400,
     max_context_hops = 3,    -- unchanged functions climbed above changed code
+    compact = true,          -- short module names, the file only when it changes (C)
+    params = false,          -- the arity, Quota.credits/1; true shows parameter names (a)
   },
   pr_drafts = true,          -- keep PR comments local until :GHReviewSubmit
   diff_view = "unified",     -- or "split" (side by side)
@@ -115,6 +117,8 @@ require("gh_review").setup({
       scope_commit      = "c",
       toggle_stack      = "s",
       toggle_fold       = "<Tab>",
+      toggle_params     = "a",
+      toggle_compact    = "C",
       toggle_position   = "P",
       toggle_tree       = "T",
       help              = "?",
@@ -290,6 +294,7 @@ Press `s` in the files list to see the change as call stacks instead of files: o
 - Each row's mark is in the first column; the dimmed guides (`│`, `├─`, `└─`, highlight `GHReviewStackGuide`) lead from a row up to its caller, so a function's column depends only on its depth (`finish` above is called by `run`, not by `process_game`).
 
 - Functions show with their parameter names, `Runner.process_game(game)`: a binding like `%Game{} = game` reads as `game`, defaults stay visible (`opts \\ []`), and a pure pattern (`{:tick, _}`) shows only when no clause names that position.
+- Rows are compact by default: each module shows as the shortest dotted suffix no other module on screen shares (`Quota.charge`, `Assistant.Thread.load` beside `Schema.Thread.changeset`), and a frame in the same file as the frame above shows only its line (`:95`). The winbar shows the full name and path of the row under the cursor. `C` switches compact rows, `a` parameters against the arity (`Quota.charge/2`), for the session; `stack.compact` and `stack.params` set where they start.
 - `+` new, `~` changed, `-` removed; `⇢` a call made asynchronously (`:timer.apply_after`, `apply/3`, `{Module, :fun, args}` tuples such as RPC casts and scheduled jobs); `⇉` a call through a variable (`tool.run(input, ctx)`) reaching a behaviour's implementations (`via Tool`) or a module the calling file names as a value (`via a module value`).
 - Entry points that converge on the same code fold into one line (`+4 more entries`). A function reached twice is drawn once; later rows say `↪ … (see above)`.
 - `⚠ N`: an entry point outside the change also reaches this function: existing callers of code the change modified. Only the frame where they cross in is marked.
@@ -329,12 +334,12 @@ gF                      Jump to the file with LSP (checkout only)
 | `:GHReviewSend`    | Send comments to a running coding agent                       |
 | `:GHReviewCopy`    | Copy the comments `:GHReviewSend` would send                  |
 | `:GHReviewTurn`    | Mark the last-turn baseline now                               |
+| `:GHReviewComments` | List every comment thread in the quickfix list, tagged (`[GitHub draft]`, `[agent · sent]`, `[on GitHub · resolved · base]`, ...); `<CR>`, `:cnext` / `:cprev` open each in the review, on its side. Kept current as comments change |
 | `:GHReviewHelp`    | Show every key and command (`?` in the files list, `g?` in the diff) |
 
 ## Files list mappings
 
 | Key       | Action                                     |
-| `:GHReviewComments` | List every comment thread in the quickfix list, tagged (`[GitHub draft]`, `[agent · sent]`, `[on GitHub · resolved · base]`, ...); `<CR>`, `:cnext` / `:cprev` open each in the review, on its side. Kept current as comments change |
 |-----------|--------------------------------------------|
 | `<CR>`    | Open the file’s diff (`diff_view`: unified or side by side) |
 | `<Space>` | Toggle the file’s reviewed state (on a folder: every file under it) |
@@ -345,6 +350,8 @@ gF                      Jump to the file with LSP (checkout only)
 | `p` `b` `u` `t` `c` | Scope: PR / branch / uncommitted / last turn / pick a commit or range |
 | `s`       | Toggle the stack view                      |
 | `<Tab>`   | Fold or unfold a frame and what it calls (stack view), or a folder (tree; `zM`/`zr` work by level) |
+| `a`       | Stack view: parameter names or the arity (`Quota.credits/2`) |
+| `C`       | Stack view: compact rows (short module names, the file only when it changes) or full ones |
 | `T`       | Toggle the flat list / folder tree (`files_view`) |
 | `P`       | Move the list between the bottom and the left |
 | `?`       | Show every key (files list, diff, comment buffer, commit list) and command |
@@ -431,6 +438,7 @@ For global maps (e.g. under a `<leader>` prefix) that act on the open review fro
 - `require("gh_review").is_open()`: whether a review is open.
 - `require("gh_review").toggle(what)`: what `:GHReviewToggle` does; `what` is `"view"`, `"files"`, `"stack"`, `"tree"` or `"position"`.
 - `require("gh_review").jump_thread(dir)`: next (`1`) or previous (`-1`) thread, like `]t` / `[t`, from a review diff pane.
+- `require("gh_review").comments()`: what `:GHReviewComments` does.
 
 The last three only print a message when no review is open (or, for `jump_thread`, outside a diff pane). The commands (`:GHReviewScope`, `:GHReviewSend`, ...) cover the rest; `:GHReviewScope <scope>` opens that scope when no review is open and switches the open one otherwise.
 
@@ -438,7 +446,6 @@ The last three only print a message when no review is open (or, for `jump_thread
 
 | Feature                          | gh-review.nvim      | [gh-review.vim][]   | [ghlite.nvim][]     | [gh.nvim][]         | [octo.nvim][]       |
 |----------------------------------|---------------------|---------------------|---------------------|---------------------|---------------------|
-- `require("gh_review").comments()`: what `:GHReviewComments` does.
 | **Platform**                     | Neovim 0.10+        | Vim 9.0+            | Neovim 0.10+        | Neovim              | Neovim 0.10+        |
 | **PR review: side-by-side diff** | Yes                 | Yes                 | Via diffview.nvim   | Yes                 | Yes                 |
 | **PR review: comments/threads**  | Yes                 | Yes                 | Yes                 | Yes                 | Yes                 |

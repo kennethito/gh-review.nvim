@@ -12,6 +12,27 @@ M.ns = vim.api.nvim_create_namespace("gh_review_stack")
 
 local current = { key = nil, result = nil, building = false, progress = 0, error = nil, rows = nil }
 
+-- How rows are drawn, for the session: `compact` (short module names, the file
+-- only when it changes) and `params` (parameters, or the arity). Starts from
+-- the stack config; the files list's keys switch it.
+local display = nil
+
+function M.display()
+  if not display then
+    display = { compact = config.options.stack.compact, params = config.options.stack.params }
+  end
+  return display
+end
+
+-- Set display options; nil goes back to the config's.
+function M.set_display(opts)
+  if opts == nil then
+    display = nil
+    return
+  end
+  display = vim.tbl_extend("force", M.display(), opts)
+end
+
 local function cache_key()
   local paths = {}
   for _, f in ipairs(state.get_changed_files()) do paths[#paths + 1] = f.path end
@@ -53,7 +74,7 @@ function M.ensure(on_update)
   local mine = current
 
   local opts = vim.deepcopy(config.options.stack)
-  opts.notes = nil
+  opts.notes, opts.compact, opts.params = nil, nil, nil
   local args = {
     root = root_dir(),
     base = state.get_merge_base_oid(),
@@ -193,6 +214,17 @@ function M.render(given)
 
   local keys_by_node = data_keys(result)
   local first_row = {}
+  local shown = M.display()
+  local short = shown.compact and rows_mod.short_modules(rows_mod.modules(current.rows)) or {}
+  local function label(node)
+    return rows_mod.frame_label(node, { module = node.module and short[node.module], params = shown.params })
+  end
+  -- The whole name and place, for the winbar while names are shortened.
+  local function full(node, line)
+    return string.format("%s  %s:%d", rows_mod.frame_label(node), node.path, line or 0)
+  end
+  -- The frame row just drawn, whose file the next frame row may leave out.
+  local previous_frame = nil
   local guides = rows_mod.guides(current.rows)
   -- Frame and entry rows: a two-column mark slot (the edge mark if any, else
   -- the status mark, else blank), the tree guides, then the label, so the
@@ -202,15 +234,18 @@ function M.render(given)
   end
   for i, row in ipairs(current.rows) do
     local item = { row = row, index = i }
+    local frame_above = previous_frame
+    previous_frame = row.kind == "frame" and row.node or nil
     if row.kind == "section" then
       add("── " .. row.title .. " ──", item, "GHReviewStackSection")
     elseif row.kind == "group" then
-      local label = rows_mod.frame_label(row.node)
+      local text_label = label(row.node)
       if #row.roots > 1 then
-        label = string.format("%s  (+%d more entries)", label, #row.roots - 1)
+        text_label = string.format("%s  (+%d more entries)", text_label, #row.roots - 1)
       end
+      item.full = full(row.node, row.node.line)
       -- The fold column shows whether the entry is open (▾) or folded (▸).
-      local text = string.format("  %s%s  %s", guides[i], label, short_path(row.node.path, row.node.line))
+      local text = string.format("  %s%s  %s", guides[i], text_label, short_path(row.node.path, row.node.line))
       -- A root where the climb stopped is not a real entry point.
       if row.truncated then text = text .. "  ↑ climb stopped here" end
       add(text, item, "GHReviewStackEntry")
@@ -224,8 +259,12 @@ function M.render(given)
       local node = row.node
       local edge_mark = row.edge == "dynamic" and "⇢" or row.edge == "dispatch" and "⇉" or nil
       local slot = (edge_mark or STATUS_MARK[node.status] or " ") .. " "
-      local text = slot .. guides[i] .. (row.ref and "↪ " or "") .. rows_mod.frame_label(node)
-        .. "  " .. short_path(node.path, node.jump_line or node.line)
+      local line = node.jump_line or node.line
+      -- Compact: the same file as the frame row above shows as ":95".
+      local place = (shown.compact and frame_above and frame_above.path == node.path)
+        and (":" .. (line or 0)) or short_path(node.path, line)
+      local text = slot .. guides[i] .. (row.ref and "↪ " or "") .. label(node) .. "  " .. place
+      item.full = full(node, line)
       local notes = {}
       if row.edge == "dispatch" then notes[#notes + 1] = { rows_mod.via(node), "GHReviewStackDynamic" } end
       if node.shared then notes[#notes + 1] = { string.format("⚠ %d", node.shared), "GHReviewStackShared" } end
@@ -254,6 +293,16 @@ function M.render(given)
     end
   end
   return lines, items, hls
+end
+
+-- What the winbar shows for a buffer item: the full name and place of a frame
+-- or entry row while compact or arity-only rows hide them, else nil.
+function M.winbar_text(item)
+  local shown = M.display()
+  if shown.compact or not shown.params then
+    return item and item.full or ""
+  end
+  return nil
 end
 
 -- ------- Stepping through changed frames -------

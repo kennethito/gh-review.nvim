@@ -5,19 +5,69 @@
 
 local M = {}
 
-local function short_module(module)
-  return module or "?"
-end
-
 -- `Module.fun(a, b \\ [])` when the parameters are known, else `Module.fun/2`.
-function M.frame_label(node)
+-- opts (all optional):
+--   module: the name to show for node.module (see short_modules)
+--   params = false: the arity instead of the parameters, `Module.fun/2`. Each
+--     parameter counts once, a default one too, and a destructured one is one.
+function M.frame_label(node, opts)
+  opts = opts or {}
   if node.kind ~= "def" then return node.name end
+  local module = opts.module or node.module or "?"
   if node.params and #node.params == node.max_arity then
-    return string.format("%s.%s(%s)", short_module(node.module), node.name, table.concat(node.params, ", "))
+    if opts.params == false then
+      return string.format("%s.%s/%d", module, node.name, #node.params)
+    end
+    return string.format("%s.%s(%s)", module, node.name, table.concat(node.params, ", "))
   end
   local arity = node.min_arity == node.max_arity and tostring(node.max_arity)
     or string.format("%d..%d", node.min_arity, node.max_arity)
-  return string.format("%s.%s/%s", short_module(node.module), node.name, arity)
+  return string.format("%s.%s/%s", module, node.name, arity)
+end
+
+-- The shortest dotted suffix of each module that no other module in `modules`
+-- ends with: Data.Action.Assistant.Thread and Schema.Thread become
+-- Assistant.Thread and Schema.Thread, a lone Data.Action.Assistant.Quota
+-- becomes Quota. A name without dots stays as it is.
+-- Returns full name -> short name.
+function M.short_modules(modules)
+  local split, names = {}, {}
+  for _, m in ipairs(modules) do
+    if not split[m] then
+      split[m] = vim.split(m, ".", { plain = true })
+      names[#names + 1] = m
+    end
+  end
+  local function suffix(parts, k)
+    return table.concat(parts, ".", math.max(1, #parts - k + 1))
+  end
+  local short = {}
+  for _, m in ipairs(names) do
+    local parts = split[m]
+    local k = 1
+    while k < #parts do
+      local s, taken = suffix(parts, k), false
+      for _, other in ipairs(names) do
+        if other ~= m and suffix(split[other], k) == s then taken = true break end
+      end
+      if not taken then break end
+      k = k + 1
+    end
+    short[m] = suffix(parts, k)
+  end
+  return short
+end
+
+-- Every module named on a row (frames, entries and their grouped roots).
+function M.modules(rows)
+  local out = {}
+  for _, row in ipairs(rows) do
+    if row.node and row.node.module then out[#out + 1] = row.node.module end
+    for _, root in ipairs(row.roots or {}) do
+      if root.module then out[#out + 1] = root.module end
+    end
+  end
+  return out
 end
 
 -- "via Tool": the behaviour a dispatched call reached this function through.
