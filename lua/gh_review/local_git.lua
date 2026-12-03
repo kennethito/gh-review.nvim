@@ -185,9 +185,12 @@ local CHANGE_TYPES = {
 }
 
 -- Files changed from `base` to `head`, shaped like the PR files GraphQL returns:
--- { path, previousPath?, additions, deletions, changeType }.
+-- { path, previousPath?, additions, deletions, changeType, fingerprint }.
+-- `fingerprint` is the file's two blob oids, "<base>:<head>" (all zeros for the
+-- missing side of an added or deleted file): the same pair is the same diff,
+-- so a viewed mark can tell when the file has changed since it was ticked.
 function M.changed_files(root, base, head)
-  local ok, status_out = M.git(root, { "diff", "-z", "-M", "--name-status", base, head })
+  local ok, raw_out = M.git(root, { "diff", "-z", "-M", "--raw", "--no-abbrev", base, head })
   if not ok then return nil end
   local numstat_ok, numstat_out = M.git(root, { "diff", "-z", "-M", "--numstat", base, head })
   if not numstat_ok then return nil end
@@ -208,11 +211,15 @@ function M.changed_files(root, base, head)
     counts[path] = { tonumber(added) or 0, tonumber(deleted) or 0 }
   end
 
+  -- Each entry is ":<mode> <mode> <oid> <oid> <status>", then its path, or the
+  -- old and new paths for a rename or copy.
   local files = {}
-  local tokens = vim.split(status_out, "\0", { plain = true })
+  local tokens = vim.split(raw_out, "\0", { plain = true })
   i = 1
   while i <= #tokens and tokens[i] ~= "" do
-    local letter = tokens[i]:sub(1, 1)
+    local src, dst, status = tokens[i]:match("^:%S+ %S+ (%x+) (%x+) (%S+)$")
+    if not src then break end
+    local letter = status:sub(1, 1)
     local file
     if letter == "R" or letter == "C" then
       file = { previousPath = tokens[i + 1], path = tokens[i + 2] }
@@ -225,6 +232,7 @@ function M.changed_files(root, base, head)
     file.additions = count[1]
     file.deletions = count[2]
     file.changeType = CHANGE_TYPES[letter] or "MODIFIED"
+    file.fingerprint = src .. ":" .. dst
     files[#files + 1] = file
   end
   return files

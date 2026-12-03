@@ -86,7 +86,7 @@ is declined or fails.
 A quick-start sequence for either workflow: >
 
     :GHReview 123           Open PR #123 (or :GHReview {url})
-    <CR>                    Open a file’s side-by-side diff
+    <CR>                    Open a file’s diff (unified; `gu` for side by side)
     ]t / [t                 Jump between review threads
     gt                      View a thread
     gc                      Add a comment
@@ -171,9 +171,48 @@ Request changes) or uploads them to a pending review without publishing.
                                                     *gh-review-agent-notes*
 `ga` in the comment buffer switches a new comment or reply between a GitHub
 draft and an agent note: a note for your coding agent, never published.  The
-buffer's first line says which.  Notes show as `CA` with an "(agent)" label,
-are left out of |:GHReviewSubmit|, and are sent with |:GHReviewSend|.  On your
-own draft or note thread, replies follow the thread and the switch is locked.
+window's banner says which (|gh-review-destination|).  Notes show as `CA` with
+a "→ agent" label, are left out of |:GHReviewSubmit|, and are sent with
+|:GHReviewSend|.  On your own draft or note thread, replies follow the thread
+and the switch is locked.
+
+WHERE A COMMENT GOES ~
+                                                    *gh-review-destination*
+Every place a comment is written or shown says whether it goes to your
+coding agent or to GitHub.
+
+The comment buffer's winbar is a coloured banner naming where what you write
+goes.  It never scrolls away and is not part of the text:
+
+  AGENT NOTE · goes to the agent, never published
+                        PR, an agent note (`ga`).  `GHReviewBannerAgent`.
+  GITHUB DRAFT · published with :GHReviewSubmit
+                        PR, a draft.  `GHReviewBannerDraft`.
+  PENDING REVIEW ON GITHUB · published with :GHReviewSubmit
+                        PR with `pr_drafts = false` while a pending review
+                        is open.  `GHReviewBannerDraft`.
+  POSTS TO GITHUB ON SAVE
+                        PR with `pr_drafts = false`.  `GHReviewBannerPost`.
+  FOR THE AGENT · sent with :GHReviewSend
+                        Local reviews.  `GHReviewBannerLocal`.
+
+"(ga to switch)" follows when `ga` can switch it.
+
+Each comment's author line, in the comment buffer and the `K` preview, ends
+with a tag coloured like the signs: `[on GitHub]`, `[pending review]` (in a
+pending review on GitHub, seen only by you), `[GitHub draft]`,
+`[agent note]`, and in local reviews `[sent to agent]` or `[not sent]`.
+
+The send, copy and publish panels start with a line saying where the text
+goes: "PASTED INTO THE AGENT, NOT SUBMITTED · nothing goes to GitHub"
+(you press Enter in the agent), "COPIED TO THE CLIPBOARD · for the agent,
+not submitted to GitHub", and "PUBLISHED ON GITHUB · visible to everyone on
+the PR (u: pending, only you see it)".  The edit float's title names what
+you edit.
+
+A resolved draft thread is left out of |:GHReviewSubmit|, so it reads
+"RESOLVED GITHUB DRAFT · not published while resolved" in the banner,
+`[resolved draft]` in its tags and `→ resolved draft` at the end of the line.
 
                                                               *:GHReviewClose*
 :GHReviewClose          Close all review buffers and reset plugin state.
@@ -278,16 +317,39 @@ q                       Close the diff view, returning to the files list.
 
 Review threads are indicated by extmarks in the sign column of diff buffers:
 
-CT                      Comment thread (blue).  The most recent comment has
-                        state COMMENTED.
+CT                      Comment thread (blue): on GitHub, or (local reviews)
+                        already sent to the agent.
 CR                      Resolved thread (green).
-CP                      Pending thread (yellow).  The thread contains a
-                        comment from the current pending review.
+CP                      Pending thread (yellow): a draft not yet published
+                        to GitHub, or (local reviews) a comment not yet
+                        sent to the agent.  Shown over CR.
+CA                      Note for the agent only, never published (PR
+                        reviews).  Shown over CP and CR.
+
+Each files list row shows, left to right:
+
+[x] [ ]                 Viewed / not viewed.
+[~]                     Not viewed: changed since you ticked it (local
+                        scopes; a folder row shows it when a file under it
+                        is).
++N -N                   Lines added / deleted.
+A M D R C               Added, modified, deleted, renamed, copied.
+[N threads]             Comment threads on the file.
+
+`?` in any view shows this legend under "Markers".
 
 Each sign is accompanied by virtual text at end-of-line showing the first
 comment’s author and a truncated body (up to 60 characters),
 highlighted with `GHReviewVirtText`.  This gives at-a-glance context without
-opening the thread.
+opening the thread.  A thread not plainly on GitHub starts with where it
+goes, in its sign's colour:
+
+`→ agent`                 An agent note, or any comment in a local review.
+`→ GitHub draft`          Your draft thread.
+`+ note for agent`        Your agent note replying to a GitHub thread.
+`+ draft reply`           Your draft reply to a GitHub thread.
+`→ pending review`        In a pending review on GitHub (`+ pending reply`
+                          for a reply).
 
 REACTIONS ~
                                                       *gh-review-reactions*
@@ -314,7 +376,18 @@ precedence):
 `GHReviewThread`          Sign column text for normal threads.
 `GHReviewThreadResolved`  Sign column text for resolved threads.
 `GHReviewThreadPending`   Sign column text for pending threads.
+`GHReviewThreadAgent`     Sign column text for agent notes.
+                          These four also colour the comment tags and the
+                          end-of-line labels (|gh-review-destination|).
 `GHReviewVirtText`        Virtual text showing comment previews.
+`GHReviewBannerAgent`     Comment banner and send/copy panel line: goes to
+                          the agent.  Bold, reversed magenta.
+`GHReviewBannerDraft`     Comment banner: a GitHub draft or pending review.
+                          Bold, reversed yellow.
+`GHReviewBannerPost`      Comment banner and publish panel line: goes to
+                          GitHub for everyone.  Bold, reversed red.
+`GHReviewBannerLocal`     Comment banner in local reviews.  Links to
+                          `GHReviewBannerAgent`.
 
 Changed lines and words in both diff views (recomputed on |ColorScheme|; a
 group you define yourself wins):
@@ -346,14 +419,16 @@ closes, switches to unified, or the head pane leaves the diff.
 7. Thread Buffer                                     *gh-review-thread-buffer*
 
 The thread buffer opens in a bottom split showing the thread’s code context,
-comments, and a reply area: >
+comments, and a reply area, under a winbar banner saying where your reply
+goes (|gh-review-destination|): >
 
+     GITHUB DRAFT · published with :GHReviewSubmit  (ga to switch)
     Thread on src/main.rs:42  [Active]
     ----------------------------------------------------------------
       42 + | let x = foo();
     ----------------------------------------------------------------
 
-    alice (2025-01-15):
+    alice (2025-01-15): [on GitHub]
       Looks good
 
     -- Reply below (Ctrl-S to submit, Ctrl-R to resolve, Ctrl-Q to cancel, g? help) --
@@ -395,10 +470,15 @@ diff stats and thread counts: >
 <
 Mappings:
 
-<CR>                    Open side-by-side diff for the file under cursor.
+<CR>                    Open the diff for the file under cursor, unified or
+                        side by side (`diff_view`).
 <Space>                 Toggle the reviewed state of the file under cursor.
                         On a folder row (tree layout): mark every file under
                         it reviewed, or unmark them all if all already are.
+                        In a local scope the mark remembers the file's
+                        diff: when the diff changes (an agent edits the
+                        file, or the base moves), the next refresh unticks
+                        it and shows `[~]` until you tick it again.
 T                       Toggle the flat list / folder tree (`files_view`).
 q                       Close the files list.
 gf                      Close the files list (same as q).
@@ -418,7 +498,8 @@ s                       Toggle the stack view (|gh-review-stack|).
                         stacks; folds survive redraws.  The fold column
                         shows ▾ (open) and ▸ (folded); a folded frame
                         keeps its line and adds "··· N frames".
-P                       Move the list between the bottom and the left.
+P                       Move the list between the bottom and the left (for
+                        the session, also from `files_position = "auto"`).
 ?                       Show every key (files list, diff, comment buffer,
                         commit list) and command, as configured, in a float.  q, <Esc>,
                         or ? closes it.
@@ -610,7 +691,7 @@ STACK AND LAYOUT ~
       max_context_hops = 3,    unchanged functions climbed above changes
     },
     pr_drafts = true,          keep PR comments local (|gh-review-drafts|)
-    diff_view = "split",       or "unified" (|gh-review-unified|)
+    diff_view = "unified",     or "split" (side by side; |gh-review-unified|)
     diff_follow = true,        a jump out of the head pane (gd, gF, :e,
                                <C-o>) to another changed file opens it as a
                                diff at that line; to any other file ends the
@@ -618,13 +699,18 @@ STACK AND LAYOUT ~
     diff_inline = "word",      mark changed words in a line; "char" or "off".
                                Side by side this sets 'diffopt' inline:word
                                (Neovim 0.12+) while a review diff is open.
-    files_position = "bottom", or "left"
-    files_view = "flat",       or "tree": the files grouped in folders that
-                               fold (<Tab>, or <CR> on a folder).  `T` in the
-                               list switches for the session.  A folder that
-                               holds only one folder shows merged with it
-                               (`lua/gh_review/`), with its file count and
-                               total +/-.
+    files_position = "auto",   "left" when the editor is at least
+                               `files_auto_width` columns wide as a review
+                               opens, else "bottom"; decided once per review,
+                               not on a resize.  Or "left" / "bottom" to fix
+                               it.  `P` in the list switches for the session.
+    files_auto_width = 160,    the width (columns) "auto" goes left from.
+    files_view = "tree",       the files grouped in folders that fold (<Tab>,
+                               or <CR> on a folder); or "flat", one path per
+                               row.  `T` in the list switches for the
+                               session.  A folder that holds only one folder
+                               shows merged with it (`lua/gh_review/`), with
+                               its file count and total +/-.
     files_size = { bottom = 12, left = 50 },
 
 ==============================================================================
@@ -728,10 +814,15 @@ reviewr.nvim's `refs/reviewr/<worktree>/turn`, or a |:GHReviewTurn| mark.
 from the entry down to the changed functions, built from the diff and the
 code in the background.  Rows read: >
 
-    ▾ Chronos.Minute.Worker.CBB.handle_info/2  (+4 more entries)
-      ~ Data.Action.GameStatus.Runner.run/1  runner.ex:20
-        ⇢ Data.Action.GameStatus.Runner.process_game/1  runner.ex:40
+    ▾   Chronos.Minute.Worker.CBB.handle_info/2  (+4 more entries)
+      ~ └─ Data.Action.GameStatus.Runner.run/1  runner.ex:20
+      ⇢    ├─ Data.Action.GameStatus.Runner.process_game/1  runner.ex:40
+      +    │  └─ Data.Action.GameStatus.Runner.notification_score/1  runner.ex:65
+           └─ Data.Action.GameStatus.Runner.finish/1  runner.ex:90
 <
+Each row's mark sits in the first column; the guides (`│`, `├─`, `└─`,
+dimmed with `GHReviewStackGuide`) run from a row up to its caller, so a
+name's column depends only on its depth.
     +  new function           ~  changed           -  removed
     ⇢  called asynchronously: :timer.apply_after, apply/3, or a
        {Module, :fun, args} tuple (RPC casts, scheduled jobs)
@@ -775,9 +866,9 @@ tables (keymaps, callbacks).  Files in other languages are listed under
 ==============================================================================
 14. Unified View                                         *gh-review-unified*
 
-`gu` in the diff or the files list switches between side-by-side and
-unified, keeping the file and line.  `diff_view = "unified"` makes unified
-the default.
+`gu` in the diff or the files list switches between unified and
+side-by-side, keeping the file and line.  Unified is the default;
+`diff_view = "split"` makes side by side the default.
 
 The unified view is one window on the head file itself: LSP, go-to-
 definition and editing work as usual.  Added and changed lines are

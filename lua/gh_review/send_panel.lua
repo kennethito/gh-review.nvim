@@ -84,6 +84,11 @@ local function build()
   local spec = panel.spec
   panel.categories = categories_of(spec)
   local lines, hls, rows = {}, {}, {}
+  -- Where the text goes, first and coloured, so it can't be missed.
+  if spec.banner then
+    lines[#lines + 1] = " " .. spec.banner.text .. " "
+    hls[#hls + 1] = { #lines, spec.banner.hl }
+  end
   for _, l in ipairs(help_lines(spec)) do
     lines[#lines + 1] = l
     hls[#hls + 1] = { #lines, "Comment" }
@@ -312,6 +317,7 @@ end
 
 -- spec:
 --   title       window title
+--   banner      optional { text, hl }: where the text goes, the first line
 --   categories  optional { { key, label, count, ticked, hl } }, or a function
 --               returning it (counts change when comments are deleted)
 --   preview     function(selected_set, skipped_set) -> text, spans, left_out

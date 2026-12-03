@@ -8,7 +8,7 @@ local files = require("gh_review.files")
 local view = require("gh_review.stack.view")
 local config = require("gh_review.config")
 
-config.setup({ turn = { watch = false } })
+config.setup(h.classic({ turn = { watch = false } }))
 local dir = repo.stack_repo()
 vim.cmd.cd(dir)
 
@@ -49,11 +49,11 @@ h.run_test("s switches to the stack view, building in the background", function(
   h.assert_match("^Branch", lines[1])
   h.assert_match("^Stacks: %d+ entr.*   %? help · s file list$", lines[2])
   h.assert_match("⚠", lines[3])
-  h.assert_true(line_matching("^app%.entry%.start%([%w, ]*%)") ~= nil)
+  h.assert_true(line_matching("^  app%.entry%.start%([%w, ]*%)") ~= nil)
 end)
 
 h.run_test("<Tab> folds an entry group", function()
-  local header = cursor_on("^app%.entry%.start%([%w, ]*%)")
+  local header = cursor_on("^  app%.entry%.start%([%w, ]*%)")
   local winid = vim.fn.bufwinid(state.get_files_bufnr())
   h.assert_equal(-1, vim.fn.foldclosed(header))
   press("<Tab>")
@@ -64,19 +64,19 @@ h.run_test("<Tab> folds an entry group", function()
 end)
 
 h.run_test("<Tab> on any frame folds just the frames below it", function()
-  local leaf = cursor_on("^%s+~ app%.core%.leaf%([%w, ]*%)")
-  local extra = line_matching("^%s+%+ app%.core%.extra%([%w, ]*%)")
+  local leaf = cursor_on("^~ [ │├└─]*app%.core%.leaf%([%w, ]*%)")
+  local extra = line_matching("^%+ [ │├└─]*app%.core%.extra%([%w, ]*%)")
   press("<Tab>")
   h.assert_equal(leaf, vim.fn.foldclosed(leaf))
   h.assert_equal(extra, vim.fn.foldclosedend(leaf), "leaf's fold ends with its last callee")
-  local start = line_matching("^app%.entry%.start%([%w, ]*%)")
+  local start = line_matching("^  app%.entry%.start%([%w, ]*%)")
   h.assert_equal(-1, vim.fn.foldclosed(start), "the entry above stays open")
   press("<Tab>")
   h.assert_equal(-1, vim.fn.foldclosed(leaf))
 end)
 
 h.run_test("A folded frame shows ▸ and how many frames it hides", function()
-  cursor_on("^%s+~ app%.core%.leaf%([%w, ]*%)")
+  cursor_on("^~ [ │├└─]*app%.core%.leaf%([%w, ]*%)")
   press("<Tab>")
   vim.cmd("redraw!")
   local win = vim.fn.bufwinid(state.get_files_bufnr())
@@ -99,7 +99,7 @@ h.run_test("The markers show even with a custom statuscolumn (LazyVim sets one)"
   local win = vim.fn.bufwinid(state.get_files_bufnr())
   vim.wo[win].statuscolumn = "%l "
   files.rerender()
-  cursor_on("^%s+~ app%.core%.leaf%([%w, ]*%)")
+  cursor_on("^~ [ │├└─]*app%.core%.leaf%([%w, ]*%)")
   press("<Tab>")
   vim.cmd("redraw!")
   local row = vim.fn.win_screenpos(win)[1] + vim.fn.winline() - 1
@@ -109,7 +109,7 @@ h.run_test("The markers show even with a custom statuscolumn (LazyVim sets one)"
 end)
 
 h.run_test("Folds survive a redraw of the view", function()
-  local leaf = cursor_on("^%s+~ app%.core%.leaf%([%w, ]*%)")
+  local leaf = cursor_on("^~ [ │├└─]*app%.core%.leaf%([%w, ]*%)")
   press("<Tab>")
   files.rerender()
   h.assert_equal(leaf, vim.fn.foldclosed(leaf))
@@ -117,9 +117,9 @@ h.run_test("Folds survive a redraw of the view", function()
 end)
 
 h.run_test("zM folds every stack to its entry line, zr opens a level at a time", function()
-  local start = cursor_on("^app%.entry%.start%([%w, ]*%)")
-  local middle = line_matching("^%s+app%.core%.middle%([%w, ]*%)")
-  local leaf = line_matching("^%s+~ app%.core%.leaf%([%w, ]*%)")
+  local start = cursor_on("^  app%.entry%.start%([%w, ]*%)")
+  local middle = line_matching("^  [ │├└─]*app%.core%.middle%([%w, ]*%)")
+  local leaf = line_matching("^~ [ │├└─]*app%.core%.leaf%([%w, ]*%)")
   press("zM")
   h.assert_equal(start, vim.fn.foldclosed(middle))
   press("zr")
@@ -130,7 +130,7 @@ h.run_test("zM folds every stack to its entry line, zr opens a level at a time",
 end)
 
 h.run_test("<CR> on a frame opens its diff at the function", function()
-  cursor_on("^%s+%+ app%.core%.fresh%([%w, ]*%)")
+  cursor_on("^%+ [ │├└─]*app%.core%.fresh%([%w, ]*%)")
   press("<CR>")
   repo.wait_for(function()
     return state.get_diff_path() == "lua/app/core.lua" and state.get_left_bufnr() ~= -1
@@ -204,7 +204,7 @@ h.run_test("P moves the list to the left; diffs open to its right", function()
 end)
 
 h.run_test("<CR> on an unchanged function in an unchanged file opens the file itself", function()
-  cursor_on("^app%.entry%.start%([%w, ]*%)")
+  cursor_on("^  app%.entry%.start%([%w, ]*%)")
   press("<CR>")
   local name = vim.api.nvim_buf_get_name(0)
   h.assert_match("lua/app/entry%.lua$", name)
@@ -223,9 +223,9 @@ h.run_test("<CR> on a removed function shows it on the base side", function()
 end)
 
 h.run_test("After a plain file, a changed frame still opens as a diff", function()
-  cursor_on("^app%.entry%.start%([%w, ]*%)")
+  cursor_on("^  app%.entry%.start%([%w, ]*%)")
   press("<CR>")
-  cursor_on("^%s+%+ app%.core%.fresh%([%w, ]*%)")
+  cursor_on("^%+ [ │├└─]*app%.core%.fresh%([%w, ]*%)")
   press("<CR>")
   repo.wait_for(function() return state.get_left_bufnr() ~= -1 end, "the diff")
   h.assert_equal("lua/app/core.lua", state.get_diff_path())
@@ -255,7 +255,7 @@ end
 h.run_test("gS in the diff jumps to the function's row in the stack view", function()
   diff_at(14, "RIGHT")
   vim.api.nvim_feedkeys("gS", "mx", false)
-  in_files_list_on("^%s+%+ app%.core%.fresh%([%w, ]*%)")
+  in_files_list_on("^%+ [ │├└─]*app%.core%.fresh%([%w, ]*%)")
 end)
 
 h.run_test("gS unfolds whatever hides the row", function()
@@ -289,7 +289,7 @@ h.run_test("gS before the stack view exists builds it, then jumps", function()
   repo.wait_for(function() return view.result() ~= nil end, "the build")
   repo.wait_for(function() return vim.api.nvim_get_current_buf() == state.get_files_bufnr() end, "the jump")
   h.assert_equal("stack", files.mode())
-  in_files_list_on("^%s+%+ app%.core%.fresh%([%w, ]*%)")
+  in_files_list_on("^%+ [ │├└─]*app%.core%.fresh%([%w, ]*%)")
 end)
 
 h.run_test("Jumping from the diff to a file outside the change ends the diff there", function()
@@ -322,6 +322,84 @@ h.run_test("Without a checkout the stack view says why", function()
   state.set_merge_base_oid("abc")
   local lines = view.render()
   h.assert_match("needs the head checked out", lines[2])
+end)
+
+-- ------- Row layout -------
+
+-- The shape from a real review: respond calls access (changed, with new
+-- callees of its own), check, then answer (unchanged, leading to changed code).
+local function respond_shape()
+  local function node(name, status)
+    return { key = name, kind = "def", module = "Chat", name = name, params = {}, max_arity = 0,
+      min_arity = 0, status = status, path = "lib/chat.ex", line = 1 }
+  end
+  local n = {
+    run = node("run", "context"), respond = node("respond", "changed"), access = node("access", "context"),
+    allow = node("allow", "new"), check = node("check", "changed"), limit = node("limit", "new"),
+    answer = node("answer", "context"), reply = node("reply", "new"),
+  }
+  n.access.module, n.allow.module, n.check.module, n.limit.module = "Thread", "Thread", "Quota", "Quota"
+  local rows = {
+    { kind = "group", depth = 0, node = n.run, roots = { n.run }, group = 1 },
+    { kind = "frame", depth = 1, node = n.respond },
+    { kind = "frame", depth = 2, node = n.access },
+    { kind = "frame", depth = 3, node = n.allow },
+    { kind = "frame", depth = 2, node = n.check },
+    { kind = "frame", depth = 3, node = n.limit },
+    { kind = "frame", depth = 3, node = n.limit, ref = true, edge = "dynamic" },
+    { kind = "frame", depth = 2, node = n.answer },
+    { kind = "frame", depth = 3, node = n.reply },
+    { kind = "section", title = "Removed" },
+  }
+  local result = { groups = { { primary = true, roots = { n.run } } }, changed = {}, stats = { ms = 0 },
+    nodes = n, callers = {}, callees = {} }
+  return view.render({ result = result, rows = rows })
+end
+
+local function row_with(lines, label)
+  for _, line in ipairs(lines) do
+    if line:find(label, 1, true) then return line end
+  end
+  error("no row with " .. label)
+end
+
+-- Display column where a row's label starts.
+local function label_col(line, label)
+  return vim.fn.strdisplaywidth(line:sub(1, line:find(label, 1, true) - 1))
+end
+
+h.run_test("Marks sit in a fixed column; tree guides trace each row to its caller", function()
+  local lines, _, hls = respond_shape()
+  local expected = {
+    "  Chat.run()  chat.ex:1",
+    "~ └─ Chat.respond()  chat.ex:1",
+    "     ├─ Thread.access()  chat.ex:1",
+    "+    │  └─ Thread.allow()  chat.ex:1",
+    "~    ├─ Quota.check()  chat.ex:1",
+    "+    │  ├─ Quota.limit()  chat.ex:1",
+    "⇢    │  └─ ↪ Quota.limit()  chat.ex:1",
+    "     └─ Chat.answer()  chat.ex:1",
+    "+       └─ Chat.reply()  chat.ex:1",
+    "── Removed ──",
+  }
+  h.assert_equal(table.concat(expected, "\n"), table.concat(vim.list_slice(lines, 3), "\n"))
+  local guide_hls = 0
+  for _, hl in ipairs(hls) do
+    if hl[4] == "GHReviewStackGuide" then guide_hls = guide_hls + 1 end
+  end
+  h.assert_equal(8, guide_hls, "every row under the entry has its guides dimmed")
+end)
+
+h.run_test("An unmarked child after a marked sibling's subtree lines up with that sibling", function()
+  local lines = respond_shape()
+  local answer = label_col(row_with(lines, "Chat.answer"), "Chat.answer")
+  h.assert_equal(label_col(row_with(lines, "Quota.check"), "Quota.check"), answer, "same column as its sibling")
+  h.assert_equal(label_col(row_with(lines, "Thread.access"), "Thread.access"), answer)
+  h.assert_true(answer < label_col(row_with(lines, "Quota.limit()  "), "Quota.limit"), "left of the sibling's children")
+  -- The mark column is the first column on every frame row, never in the indentation.
+  h.assert_match("^~ ", row_with(lines, "Quota.check"))
+  h.assert_match("^  ", row_with(lines, "Chat.answer"))
+  h.assert_match("^⇢ ", row_with(lines, "↪ Quota.limit"))
 end)
 
 h.write_results("/tmp/gh_review_test_stack_view.txt")

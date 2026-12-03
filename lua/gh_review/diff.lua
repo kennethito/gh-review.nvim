@@ -235,8 +235,10 @@ local function place_signs(path)
             body = body:sub(1, 57) .. "..."
           end
           if author ~= "" and body ~= "" then
-            local label = (from_base and "(base) " or "") .. ((agent_note and not state.is_local_mode()) and "(agent) " or "")
-            virt_text = {{ label .. author .. ": " .. body, "GHReviewVirtText" }}
+            virt_text = {{ (from_base and "(base) " or "") .. author .. ": " .. body, "GHReviewVirtText" }}
+            -- Where it goes, coloured, unless it is plainly on GitHub.
+            local dest, dest_hl = require("gh_review.destination").thread_label(t)
+            if dest then table.insert(virt_text, 1, { dest .. " ", dest_hl }) end
           end
         end
 
@@ -341,11 +343,11 @@ local function preview_thread_at_cursor()
   lines[#lines + 1] = is_resolved and "Thread [Resolved]" or "Thread [Active]"
   lines[#lines + 1] = string.rep("─", 40)
 
+  local tags = {}
   for _, c in ipairs(comments) do
-    local author_obj = state.get(c, "author", {})
-    local author = state.get(author_obj, "login", "unknown")
-    local created = (state.get(c, "createdAt", "")):gsub("T.*", "")
-    lines[#lines + 1] = string.format("%s (%s):", author, created)
+    local author_line, tag_col, tag_hl = require("gh_review.destination").author_line(t, c)
+    lines[#lines + 1] = author_line
+    tags[#tags + 1] = { #lines, tag_col, tag_hl }
     local body = state.get(c, "body", "")
     body = body:gsub("\r", "")
     local body_lines = vim.split(body, "\n", { plain = true })
@@ -378,6 +380,10 @@ local function preview_thread_at_cursor()
   vim.bo[preview_bufnr].buftype = "nofile"
   vim.bo[preview_bufnr].modifiable = false
   vim.bo[preview_bufnr].filetype = "gh-review-thread"
+  for _, tag in ipairs(tags) do
+    vim.api.nvim_buf_set_extmark(preview_bufnr, state.ns, tag[1] - 1, tag[2],
+      { end_col = #lines[tag[1]], hl_group = tag[3] })
+  end
 
   preview_winid = vim.api.nvim_open_win(preview_bufnr, true, {
     relative = "cursor",
@@ -780,7 +786,7 @@ local function show_diff(path, left_content, right_content, line, side)
     if files_winid ~= -1 then
       vim.fn.win_gotoid(files_winid)
       -- The diff goes above a bottom list, or to the right of a left one.
-      local left = require("gh_review.config").options.files_position == "left"
+      local left = require("gh_review.config").files_position() == "left"
       vim.cmd(left and "wincmd l" or "wincmd k")
       -- If we didn't move, files is the only window -- split next to it
       if vim.fn.win_getid() == files_winid then
@@ -1130,7 +1136,7 @@ function M.open_plain(path, line)
   local files_winid = fb ~= -1 and vim.fn.bufwinid(fb) or -1
   if files_winid ~= -1 then
     vim.fn.win_gotoid(files_winid)
-    local left = config.options.files_position == "left"
+    local left = config.files_position() == "left"
     vim.cmd(left and "wincmd l" or "wincmd k")
     if vim.fn.win_getid() == files_winid then
       vim.cmd(left and "rightbelow vsplit" or "aboveleft split")

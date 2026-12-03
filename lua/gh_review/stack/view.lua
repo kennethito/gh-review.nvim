@@ -148,7 +148,9 @@ end
 
 -- Header line two, the legend, then one line per row.
 -- Returns lines, items (one per line, nil for header lines), highlights.
-function M.render()
+-- `given` ({ result, rows }) draws those instead of the review's build (tests).
+function M.render(given)
+  local current = given and { result = given.result, rows = given.rows } or current
   local lines = {}
   local items = {}
   local hls = {}
@@ -162,7 +164,7 @@ function M.render()
     hls[#hls + 1] = { #lines - 1, col_start, col_end, hl }
   end
 
-  local reason = M.unavailable()
+  local reason = not given and M.unavailable()
   if reason then
     add("Stacks", nil)
     add(reason, nil, "Comment")
@@ -191,6 +193,13 @@ function M.render()
 
   local keys_by_node = data_keys(result)
   local first_row = {}
+  local guides = rows_mod.guides(current.rows)
+  -- Frame and entry rows: a two-column mark slot (the edge mark if any, else
+  -- the status mark, else blank), the tree guides, then the label, so the
+  -- label's column depends only on the depth.
+  local function guide(slot, text)
+    if text ~= "" then mark(#slot, #slot + #text, "GHReviewStackGuide") end
+  end
   for i, row in ipairs(current.rows) do
     local item = { row = row, index = i }
     if row.kind == "section" then
@@ -201,11 +210,11 @@ function M.render()
         label = string.format("%s  (+%d more entries)", label, #row.roots - 1)
       end
       -- The fold column shows whether the entry is open (▾) or folded (▸).
-      local text = string.format("%s%s  %s", string.rep("  ", row.depth or 0), label,
-        short_path(row.node.path, row.node.line))
+      local text = string.format("  %s%s  %s", guides[i], label, short_path(row.node.path, row.node.line))
       -- A root where the climb stopped is not a real entry point.
       if row.truncated then text = text .. "  ↑ climb stopped here" end
       add(text, item, "GHReviewStackEntry")
+      guide("  ", guides[i])
     elseif row.kind == "file" then
       add(string.format("  %s (%s)", row.file.path, row.file.changeType:lower()), item, "GHReviewStackContext")
     elseif row.kind == "hunk" then
@@ -213,10 +222,9 @@ function M.render()
         "GHReviewStackChanged")
     else
       local node = row.node
-      local indent = string.rep("  ", row.depth)
       local edge_mark = row.edge == "dynamic" and "⇢" or row.edge == "dispatch" and "⇉" or nil
-      local prefix = (edge_mark or STATUS_MARK[node.status] or " ") .. " "
-      local text = indent .. prefix .. (row.ref and "↪ " or "") .. rows_mod.frame_label(node)
+      local slot = (edge_mark or STATUS_MARK[node.status] or " ") .. " "
+      local text = slot .. guides[i] .. (row.ref and "↪ " or "") .. rows_mod.frame_label(node)
         .. "  " .. short_path(node.path, node.jump_line or node.line)
       local notes = {}
       if row.edge == "dispatch" then notes[#notes + 1] = { rows_mod.via(node), "GHReviewStackDynamic" } end
@@ -240,7 +248,8 @@ function M.render()
       end
       item.target = row.ref and first_row[node.key] or nil
       add(text, item, row.ref and "GHReviewStackContext" or STATUS_HL[node.status])
-      if edge_mark then mark(#indent, #indent + #edge_mark, "GHReviewStackDynamic") end
+      if edge_mark then mark(0, #edge_mark, "GHReviewStackDynamic") end
+      guide(slot, guides[i])
       for _, s in ipairs(starts) do mark(s[1], s[2], s[3]) end
     end
   end

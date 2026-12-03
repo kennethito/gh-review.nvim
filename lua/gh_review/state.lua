@@ -48,6 +48,14 @@ local changed_files = {}
 -- Set of file paths marked as reviewed
 local checked_files = {}
 
+-- Local scopes: files unticked because their diff changed since they were
+-- ticked, per review (root, branch, viewed marks) for the Neovim session (a
+-- close or a trip to PR scope keeps them), until the file is ticked again or
+-- leaves the diff. `changed_since_viewed` is
+-- the loaded review's set.
+local changed_since_viewed_by_review = {}
+local changed_since_viewed = {}
+
 -- Review threads indexed by id
 local threads = {}
 
@@ -103,7 +111,9 @@ function M.get_changed_files() return changed_files end
 function M.is_file_checked(path) return checked_files[path] or false end
 function M.set_file_checked(path, checked)
   checked_files[path] = checked and true or nil
+  if checked then changed_since_viewed[path] = nil end
 end
+function M.is_changed_since_viewed(path) return changed_since_viewed[path] or false end
 
 function M.get_pending_review_id() return pending_review_id end
 function M.set_pending_review_id(id) pending_review_id = id end
@@ -148,6 +158,8 @@ function M.get_local_info() return local_info end
 -- `head_oid` and `commit` (see local_git.resolve_commit) are given only by the
 -- commit scope, whose head is read from git instead of the working tree.
 -- `viewed_key` names the viewed marks in the store (the scope when absent).
+-- `changed_since_viewed` lists the files this load unticked because their diff
+-- changed; they join those marked by earlier loads of the same review.
 -- Files take the PR files' shape, so every renderer works unchanged.
 function M.set_local(info)
   scope = info.scope
@@ -171,6 +183,18 @@ function M.set_local(info)
   for path in pairs(info.viewed or {}) do
     checked_files[path] = true
   end
+
+  local key = table.concat({ info.root or "", info.branch or "", info.viewed_key or info.scope }, "\0")
+  local previous = changed_since_viewed_by_review[key] or {}
+  changed_since_viewed = {}
+  changed_since_viewed_by_review[key] = changed_since_viewed
+  local in_diff = {}
+  for _, f in ipairs(info.files or {}) do in_diff[f.path] = true end
+  for _, list in ipairs({ vim.tbl_keys(previous), info.changed_since_viewed or {} }) do
+    for _, path in ipairs(list) do
+      if in_diff[path] and not checked_files[path] then changed_since_viewed[path] = true end
+    end
+  end
 end
 
 -- ------- PR data loading -------
@@ -193,6 +217,7 @@ function M.set_pr(data)
 
   changed_files = pr.files.nodes
 
+  changed_since_viewed = {}
   checked_files = {}
   for _, f in ipairs(changed_files) do
     if get(f, "viewerViewedState", "") == "VIEWED" then
@@ -311,6 +336,8 @@ function M.reset()
   repo_remote = ""
   changed_files = {}
   checked_files = {}
+  -- Kept for the session: reopening the review shows them again.
+  changed_since_viewed = {}
   threads = {}
   pending_review_id = ""
   files_bufnr = -1

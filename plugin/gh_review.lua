@@ -82,6 +82,12 @@ vim.api.nvim_set_hl(0, "GHReviewThreadResolved", { default = true, ctermfg = "Gr
 vim.api.nvim_set_hl(0, "GHReviewThreadPending", { default = true, ctermfg = "Yellow", fg = "#d29922" })
 vim.api.nvim_set_hl(0, "GHReviewThreadAgent", { default = true, ctermfg = "Magenta", fg = "#bc8cff" })
 vim.api.nvim_set_hl(0, "GHReviewVirtText", { default = true, ctermfg = "Gray", fg = "#8b949e", italic = true })
+-- The comment buffer's banner and the panels' first line: where the text goes,
+-- in the colour of its sign, shown reversed so it reads as a bar.
+vim.api.nvim_set_hl(0, "GHReviewBannerAgent", { default = true, ctermfg = "Magenta", fg = "#bc8cff", bold = true, reverse = true })
+vim.api.nvim_set_hl(0, "GHReviewBannerDraft", { default = true, ctermfg = "Yellow", fg = "#d29922", bold = true, reverse = true })
+vim.api.nvim_set_hl(0, "GHReviewBannerPost", { default = true, ctermfg = "Red", fg = "#f85149", bold = true, reverse = true })
+vim.api.nvim_set_hl(0, "GHReviewBannerLocal", { default = true, link = "GHReviewBannerAgent" })
 -- Files list: folder rows in the tree layout
 vim.api.nvim_set_hl(0, "GHReviewFilesDir", { default = true, link = "Directory" })
 -- The commit list's lines that the open commit review covers.
@@ -95,6 +101,7 @@ vim.api.nvim_set_hl(0, "GHReviewStackEntry", { default = true, bold = true })
 vim.api.nvim_set_hl(0, "GHReviewStackSection", { default = true, link = "Title" })
 vim.api.nvim_set_hl(0, "GHReviewStackDynamic", { default = true, ctermfg = "Cyan", fg = "#39c5cf" })
 vim.api.nvim_set_hl(0, "GHReviewStackData", { default = true, ctermfg = "Magenta", fg = "#bc8cff" })
+vim.api.nvim_set_hl(0, "GHReviewStackGuide", { default = true, link = "NonText" })
 vim.api.nvim_set_hl(0, "GHReviewStackShared", { default = true, ctermfg = "Red", fg = "#ff7b72", bold = true })
 
 -- Colours derived from the colour scheme, recomputed when it changes.

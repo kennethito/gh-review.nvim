@@ -193,6 +193,51 @@ function M.build(result)
   return rows
 end
 
+-- Tree guides for the stack view: per row index, the text drawn between the
+-- mark column and the label of a frame or entry row at depth >= 1. Each level
+-- is three columns: "│  " under an ancestor that has more siblings below,
+-- "   " under one that has none, then "├─ " (more siblings follow) or "└─ "
+-- (the last child) on the row's own level, so a label starts at a column set
+-- by its depth alone and its caller is the row the guide climbs to.
+-- Section, file and hunk rows end every tree.
+M.GUIDE_WIDTH = 3
+
+local function is_tree_row(row)
+  return row.kind == "frame" or row.kind == "group"
+end
+
+function M.guides(rows)
+  -- Whether each row has a later sibling under the same parent.
+  local has_next, seen = {}, {}
+  for i = #rows, 1, -1 do
+    local row = rows[i]
+    if is_tree_row(row) then
+      local d = row.depth or 0
+      has_next[i] = seen[d] or false
+      seen[d] = true
+      for k in pairs(seen) do
+        if k > d then seen[k] = nil end
+      end
+    else
+      seen = {}
+    end
+  end
+  local guides, open = {}, {}
+  for i, row in ipairs(rows) do
+    if is_tree_row(row) then
+      local d = row.depth or 0
+      local parts = {}
+      for k = 1, d - 1 do parts[#parts + 1] = open[k] and "│  " or "   " end
+      if d >= 1 then parts[#parts + 1] = has_next[i] and "├─ " or "└─ " end
+      open[d] = has_next[i]
+      guides[i] = table.concat(parts)
+    else
+      open = {}
+    end
+  end
+  return guides
+end
+
 local MARK = { new = "+", changed = "!", deleted = "-", context = " " }
 
 -- Plain text with a status marker in column 0 (+ new, ! changed, - deleted,

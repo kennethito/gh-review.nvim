@@ -35,6 +35,13 @@ function M.assert_true(val, msg)
   end
 end
 
+-- Options for tests written against the side-by-side diff and the flat files
+-- list at the bottom (the defaults before unified, tree and "auto"), merged
+-- with `opts`: config.setup(h.classic({ ... })).
+function M.classic(opts)
+  return vim.tbl_deep_extend("force", { diff_view = "split", files_view = "flat", files_position = "bottom" }, opts or {})
+end
+
 function M.assert_false(val, msg)
   if val then
     error("Expected falsy but got " .. vim.inspect(val) .. ". " .. (msg or ""), 2)

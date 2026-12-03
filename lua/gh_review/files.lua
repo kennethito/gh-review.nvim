@@ -227,7 +227,8 @@ local function file_lines()
       thread_info = string.format("  [%d thread%s]", thread_count, thread_count > 1 and "s" or "")
     end
 
-    local checkbox = state.is_file_checked(path) and "[x]" or "[ ]"
+    local checkbox = state.is_file_checked(path) and "[x]"
+      or state.is_changed_since_viewed(path) and "[~]" or "[ ]"
     lines[#lines + 1] = string.format("%s +%-4d -%-4d %s  %s%s%s", checkbox, additions, deletions, flag,
       string.rep("  ", depth), name, thread_info)
     line_items[#lines] = { kind = "file", path = path, depth = depth }
@@ -245,11 +246,12 @@ local function file_lines()
     if row.kind == "file" then
       file_row(row.file, row.name, row.depth)
     else
-      local viewed = 0
+      local viewed, changed = 0, false
       for _, p in ipairs(row.paths) do
         if state.is_file_checked(p) then viewed = viewed + 1 end
+        if state.is_changed_since_viewed(p) then changed = true end
       end
-      local checkbox = viewed == row.count and "[x]" or "[ ]"
+      local checkbox = viewed == row.count and "[x]" or changed and "[~]" or "[ ]"
       local head = string.format("%s +%-4d -%-4d    %s", checkbox, row.additions, row.deletions,
         string.rep("  ", row.depth))
       local name = row.name .. "/"
@@ -382,9 +384,14 @@ local function set_checked(paths, checked)
   M.rerender()
 
   if state.is_local_mode() then
+    -- A mark records the diff it was made on (its fingerprint), so a later
+    -- change to the file unticks it again.
+    local fingerprints = {}
+    for _, f in ipairs(state.get_changed_files()) do fingerprints[f.path] = f.fingerprint end
     for _, path in ipairs(changed) do
       -- A commit's marks belong to that commit; the others are kept per scope.
-      require("gh_review.local_store").set_viewed(state.get_local_info().viewed_key or state.get_scope(), path, checked)
+      require("gh_review.local_store").set_viewed(state.get_local_info().viewed_key or state.get_scope(), path,
+        checked and (fingerprints[path] or true))
     end
     return
   end
@@ -572,8 +579,9 @@ end
 
 -- Move the list between the bottom and the left, keeping mode and cursor.
 function M.toggle_position()
+  -- A fixed choice from now on, for the session (also when it was "auto").
   local options = config.options
-  options.files_position = options.files_position == "left" and "bottom" or "left"
+  options.files_position = config.files_position() == "left" and "bottom" or "left"
   local bufnr = state.get_files_bufnr()
   local winid = bufnr ~= -1 and vim.fn.bufwinid(bufnr) or -1
   local cursor = winid ~= -1 and vim.api.nvim_win_get_cursor(winid) or nil
@@ -627,7 +635,7 @@ local function setup_buffer()
     vim.wo[winid].relativenumber = false
     vim.wo[winid].signcolumn = "no"
     vim.wo[winid].list = false
-    local left = config.options.files_position == "left"
+    local left = config.files_position() == "left"
     vim.wo[winid].winfixheight = not left
     vim.wo[winid].winfixwidth = left
   end
@@ -654,7 +662,7 @@ function M.open()
   -- because :new would open a throwaway empty buffer that is orphaned the
   -- moment the window is pointed at the files buffer below.
   local size = config.options.files_size
-  if config.options.files_position == "left" then
+  if config.resolve_files_position() == "left" then
     vim.cmd("topleft vsplit")
     vim.cmd("vertical resize " .. size.left)
   else

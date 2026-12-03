@@ -24,7 +24,7 @@ local function count(t)
 end
 
 -- The real herdr watcher must not run against the temp repo.
-require("gh_review.config").setup({ turn = { watch = false } })
+require("gh_review.config").setup(h.classic({ turn = { watch = false } }))
 
 local dir = repo.feature_repo()
 vim.cmd.cd(dir)
@@ -87,7 +87,7 @@ h.run_test("Only the head pane's winbar points at the help, and the key can be d
   h.assert_true(left:find("help", 1, true) == nil, "left pane stays short")
 
   local config = require("gh_review.config")
-  config.setup({ keymaps = { diff = { help = false } } })
+  config.setup(h.classic({ keymaps = { diff = { help = false } } }))
   diff.open("a.txt")
   repo.wait_for(function()
     local lw, rw = vim.fn.bufwinid(state.get_left_bufnr()), vim.fn.bufwinid(state.get_right_bufnr())
@@ -95,7 +95,7 @@ h.run_test("Only the head pane's winbar points at the help, and the key can be d
   end, "the diff to reopen without the hint")
   _, right = bars()
   h.assert_true(right:find("help", 1, true) == nil, "disabled key leaves the hint out")
-  config.reset()
+  config.setup(h.classic())
 end)
 
 h.run_test("A comment saves to the branch store with the lines it covers", function()
@@ -306,7 +306,7 @@ h.run_test("The send panel deletes local comments: a reply alone, a first commen
 
   gh_review.send()
   h.assert_false(has_line("Why uppercase?"), "comments already sent are not shown, so not editable")
-  h.assert_match("dd delete · e edit · %- skip", panel_lines()[2])
+  h.assert_match("dd delete · e edit · %- skip", panel_lines()[3])
 
   goto_line("Reply (you): Second")
   answer("Yes")
@@ -367,6 +367,74 @@ h.run_test("Deleting the last unsent comment closes the panel", function()
   h.assert_false(send_panel.is_open())
   h.assert_equal(0, #local_store.unsent())
   vim.ui.select = real_select
+end)
+
+-- Where a local comment goes, everywhere it is written or shown.
+
+local function winbar_of(bufnr)
+  local winid = vim.fn.bufwinid(bufnr)
+  local r = vim.api.nvim_eval_statusline(vim.wo[winid].winbar,
+    { winid = winid, use_winbar = true, highlights = true })
+  local groups = {}
+  for _, hl in ipairs(r.highlights) do groups[#groups + 1] = hl.group end
+  return r.str, table.concat(groups, " ")
+end
+
+-- { tag text = highlight } for the comment buffer's author-line tags.
+local function author_tags(bufnr)
+  local ns = vim.api.nvim_create_namespace("gh_review_thread_tags")
+  local tags = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })) do
+    local line = vim.api.nvim_buf_get_lines(bufnr, m[2], m[2] + 1, false)[1]
+    tags[#tags + 1] = { text = line:sub(m[3] + 1, m[4].end_col), hl = m[4].hl_group, line = line }
+  end
+  return tags
+end
+
+h.run_test("Local comments are labelled for the agent: banner, tags, end-of-line label, send panel", function()
+  local unsent = local_thread_on("a.txt", 1, "one", "Not yet")
+  state.set_thread(unsent.id, unsent)
+  local sent
+  for _, t in ipairs(local_store.threads()) do
+    if t.comments.nodes[1].pullRequestReview.state == "COMMENTED" then sent = t end
+  end
+  h.assert_true(sent ~= nil, "an earlier test sent a comment")
+
+  thread.open(unsent.id)
+  local bufnr = state.get_thread_bufnr()
+  local text, groups = winbar_of(bufnr)
+  h.assert_equal(" FOR THE AGENT · sent with :GHReviewSend ", text)
+  h.assert_match("GHReviewBannerLocal", groups)
+  h.assert_false(text:find("to switch", 1, true) ~= nil, "no agent/GitHub switch in a local review")
+  local tags = author_tags(bufnr)
+  h.assert_equal(1, #tags)
+  h.assert_equal("[not sent]", tags[1].text)
+  h.assert_equal("GHReviewThreadPending", tags[1].hl)
+  h.assert_match("^you %(%d+%-%d+%-%d+%): %[not sent%]$", tags[1].line)
+  thread.close_thread_buffer()
+
+  state.set_thread(sent.id, sent)
+  thread.open(sent.id)
+  tags = author_tags(state.get_thread_bufnr())
+  h.assert_equal("[sent to agent]", tags[1].text)
+  h.assert_equal("GHReviewThreadAgent", tags[1].hl)
+  thread.close_thread_buffer()
+
+  local label, hl = require("gh_review.destination").thread_label(sent)
+  h.assert_equal("→ agent", label)
+  h.assert_equal("GHReviewThreadAgent", hl)
+
+  gh_review.send()
+  h.assert_equal(" PASTED INTO THE AGENT, NOT SUBMITTED · nothing goes to GitHub ", panel_lines()[1])
+  local ns = vim.api.nvim_create_namespace("gh_review_send_panel")
+  local first = vim.api.nvim_buf_get_extmarks(0, ns, { 0, 0 }, { 0, -1 }, { details = true })[1]
+  h.assert_equal("GHReviewBannerAgent", first[4].line_hl_group)
+  h.assert_false(send_panel.preview_text():find("PASTED", 1, true) ~= nil, "the banner is not sent")
+  send_panel.close()
+  gh_review.copy()
+  h.assert_equal(" COPIED TO THE CLIPBOARD · for the agent, not submitted to GitHub ", panel_lines()[1])
+  send_panel.close()
+  local_store.delete_comment(unsent.comments.nodes[1].id)
 end)
 
 h.run_test("Turn baselines from another day show the date", function()

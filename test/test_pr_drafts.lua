@@ -195,12 +195,22 @@ local function press(bufnr, lhs)
 end
 
 -- Like write_comment, switching the comment to an agent note first.
+-- The comment window's banner as drawn: its text and the highlight groups used.
+local function banner(bufnr)
+  local winid = vim.fn.bufwinid(bufnr)
+  local r = vim.api.nvim_eval_statusline(vim.wo[winid].winbar,
+    { winid = winid, use_winbar = true, highlights = true })
+  local groups = {}
+  for _, hl in ipairs(r.highlights) do groups[#groups + 1] = hl.group end
+  return r.str, groups
+end
+
 local function write_note(open, body)
   open()
   local bufnr = state.get_thread_bufnr()
-  h.assert_match("→ GitHub draft", vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1])
+  h.assert_match("GITHUB DRAFT", (banner(bufnr)))
   press(bufnr, "ga")
-  h.assert_match("→ agent only, never published", vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1])
+  h.assert_match("AGENT NOTE · goes to the agent, never published", (banner(bufnr)))
   local reply_start = vim.b[bufnr].gh_review_reply_start
   vim.api.nvim_buf_set_lines(bufnr, reply_start - 1, -1, false, { body })
   vim.api.nvim_buf_call(bufnr, function() vim.cmd("write") end)
@@ -227,8 +237,8 @@ h.run_test("The comment switch is locked on your own draft and agent-note thread
   h.assert_true(vim.b[bufnr].gh_review_agent_only)
   press(bufnr, "ga")
   h.assert_true(vim.b[bufnr].gh_review_agent_only, "an agent-note thread's replies stay notes")
-  h.assert_false(vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1]:find("to switch", 1, true) ~= nil,
-    "no switch hint when locked")
+  h.assert_false(banner(bufnr):find("to switch", 1, true) ~= nil, "no switch hint when locked")
+  h.assert_match("^ AGENT NOTE", banner(bufnr))
   thread.close_thread_buffer()
 
   local draft
@@ -257,7 +267,9 @@ h.run_test("Agent notes get their own sign and label", function()
   end
   h.assert_equal("CA", vim.trim(signs[30].sign_text))
   h.assert_equal("GHReviewThreadAgent", signs[30].sign_hl_group)
-  h.assert_match("^%(agent%) you: Check the callers", signs[30].virt_text[1][1])
+  h.assert_equal("→ agent ", signs[30].virt_text[1][1])
+  h.assert_equal("GHReviewThreadAgent", signs[30].virt_text[1][2])
+  h.assert_match("^you: Check the callers", signs[30].virt_text[2][1])
   h.assert_equal("CA", vim.trim(signs[25].sign_text), "a GitHub thread whose last reply is a note")
   h.assert_equal("CP", vim.trim(signs[12].sign_text), "a draft stays pending")
   state.set_right_bufnr(-1)
@@ -715,7 +727,7 @@ h.run_test("The submit panel deletes and edits drafts, with no skip key", functi
   local buf = vim.api.nvim_get_current_buf()
   h.assert_equal(0, vim.api.nvim_buf_call(buf, function() return vim.fn.maparg("-", "n", false, true).buffer end),
     "no skip when publishing")
-  h.assert_match("dd delete · e edit", panel_lines()[2])
+  h.assert_match("dd delete · e edit", panel_lines()[3])
 
   -- Every line of a comment, and its title, maps to that comment.
   goto_line("Reply: Nit for the PR")
@@ -732,7 +744,7 @@ h.run_test("The submit panel deletes and edits drafts, with no skip key", functi
   press(buf, "dd")
   h.assert_equal("Delete this draft reply?", prompts[1])
   h.assert_false(has_line("Nit, final"))
-  h.assert_match("^ *Publishing 1 draft ", panel_lines()[4])
+  h.assert_match("^ *Publishing 1 draft ", panel_lines()[5])
 
   goto_line("Reply: Second thought")
   press(buf, "dd")
@@ -758,5 +770,218 @@ h.run_test("Preview spans map every line to the comment it came from", function(
 end)
 
 vim.ui.select = real_select
+
+-- ------- Where each comment goes, everywhere it is written or shown -------
+
+-- { { text, hl, line } } for the author-line tags in a buffer.
+local function author_tags(bufnr, ns)
+  ns = ns or vim.api.nvim_create_namespace("gh_review_thread_tags")
+  local tags = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })) do
+    local line = vim.api.nvim_buf_get_lines(bufnr, m[2], m[2] + 1, false)[1]
+    if m[4].end_col then
+      tags[#tags + 1] = { text = line:sub(m[3] + 1, m[4].end_col), hl = m[4].hl_group, line = line }
+    end
+  end
+  return tags
+end
+
+local function groups_of(bufnr)
+  return table.concat(select(2, banner(bufnr)), " ")
+end
+
+h.run_test("The comment banner says where a PR comment goes, and ga switches it", function()
+  vim.fn.delete(local_store.drafts_dir, "rf")
+  load_pr()
+  thread.open_new("src/new_file.ts", 7, 7, "RIGHT")
+  local bufnr = state.get_thread_bufnr()
+  h.assert_equal("New comment on src/new_file.ts:7  [New]", vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1],
+    "the header no longer carries the destination")
+  h.assert_equal(" GITHUB DRAFT · published with :GHReviewSubmit  (ga to switch)", (banner(bufnr)))
+  h.assert_match("GHReviewBannerDraft", groups_of(bufnr))
+  press(bufnr, "ga")
+  h.assert_equal(" AGENT NOTE · goes to the agent, never published  (ga to switch)", (banner(bufnr)))
+  h.assert_match("GHReviewBannerAgent", groups_of(bufnr))
+  press(bufnr, "ga")
+  h.assert_match("^ GITHUB DRAFT", (banner(bufnr)))
+  thread.close_thread_buffer()
+end)
+
+h.run_test("Locked threads show their banner without the switch hint", function()
+  local draft_id = load_comments()
+  thread.open(draft_id)
+  local bufnr = state.get_thread_bufnr()
+  h.assert_equal(" GITHUB DRAFT · published with :GHReviewSubmit ", (banner(bufnr)))
+  h.assert_match("GHReviewBannerDraft", groups_of(bufnr))
+  thread.close_thread_buffer()
+end)
+
+h.run_test("With pr_drafts = false the banner warns that saving posts", function()
+  load_pr({ pr_drafts = false })
+  thread.open_new("src/new_file.ts", 7, 7, "RIGHT")
+  local bufnr = state.get_thread_bufnr()
+  h.assert_equal(" POSTS TO GITHUB ON SAVE ", (banner(bufnr)))
+  h.assert_match("GHReviewBannerPost", groups_of(bufnr))
+  press(bufnr, "ga")
+  h.assert_equal(" POSTS TO GITHUB ON SAVE ", (banner(bufnr)), "ga does nothing without drafts")
+  thread.close_thread_buffer()
+
+  local label, hl = require("gh_review.destination").thread_label(state.get_thread("thread_4"))
+  h.assert_equal("→ pending review", label, "alice's comment sits in a pending review on GitHub")
+  h.assert_equal("GHReviewThreadPending", hl)
+
+  state.set_pending_review_id("rev_open")
+  thread.open("thread_1")
+  bufnr = state.get_thread_bufnr()
+  h.assert_equal(" PENDING REVIEW ON GITHUB · published with :GHReviewSubmit ", (banner(bufnr)))
+  h.assert_match("GHReviewBannerDraft", groups_of(bufnr))
+  thread.close_thread_buffer()
+  state.set_pending_review_id("")
+end)
+
+h.run_test("Each comment's author line is tagged with where it went", function()
+  local draft_id = load_comments()
+  local function tags_of(id)
+    thread.open(id)
+    local tags = author_tags(state.get_thread_bufnr())
+    thread.close_thread_buffer()
+    return tags
+  end
+
+  local t = tags_of("thread_2")
+  h.assert_equal(3, #t)
+  h.assert_equal("bob (2025-01-15): [on GitHub]", t[1].line)
+  h.assert_equal("[on GitHub]", t[1].text)
+  h.assert_equal("GHReviewThread", t[1].hl)
+  h.assert_equal("[agent note]", t[3].text)
+  h.assert_equal("GHReviewThreadAgent", t[3].hl)
+
+  t = tags_of("thread_4")
+  h.assert_equal("[pending review]", t[1].text, "in a pending review on GitHub, seen only by you")
+  h.assert_equal("GHReviewThreadPending", t[1].hl)
+  h.assert_equal("[GitHub draft]", t[2].text)
+  h.assert_equal("GHReviewThreadPending", t[2].hl)
+
+  t = tags_of(draft_id)
+  h.assert_equal(2, #t)
+  h.assert_equal("[GitHub draft]", t[1].text)
+  h.assert_equal("[GitHub draft]", t[2].text)
+
+  local note
+  for _, th in pairs(state.get_threads()) do
+    if drafts.is_draft_thread(th.id) and th.agent_only then note = th end
+  end
+  t = tags_of(note.id)
+  h.assert_equal("[agent note]", t[1].text)
+end)
+
+h.run_test("End-of-line labels say where each thread goes, in its colour", function()
+  load_comments()
+  local diff = require("gh_review.diff")
+  local function virt_by_line(path)
+    vim.cmd("enew!")
+    local buf = vim.fn.bufnr("gh-review://RIGHT/" .. path, true)
+    vim.cmd("buffer " .. buf)
+    vim.bo[buf].buftype = "nofile"
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(string.rep("x\n", 49) .. "x", "\n"))
+    state.set_right_bufnr(buf)
+    state.set_diff_path(path)
+    diff.refresh_signs()
+    local result = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, state.ns, 0, -1, { details = true })) do
+      if m[4].virt_text then result[m[2] + 1] = m[4].virt_text end
+    end
+    state.set_right_bufnr(-1)
+    vim.cmd("bwipeout! " .. buf)
+    return result
+  end
+
+  local v = virt_by_line("src/new_file.ts")
+  h.assert_equal(1, #v[10], "a published GitHub thread keeps the plain look")
+  h.assert_equal("GHReviewVirtText", v[10][1][2])
+  h.assert_equal("→ GitHub draft ", v[12][1][1])
+  h.assert_equal("GHReviewThreadPending", v[12][1][2])
+  h.assert_match("^you: Rename this", v[12][2][1])
+  h.assert_equal("→ agent ", v[30][1][1])
+  h.assert_equal("GHReviewThreadAgent", v[30][1][2])
+  h.assert_equal("+ note for agent ", v[25][1][1], "bob's comment is not the note")
+  h.assert_equal("GHReviewThreadAgent", v[25][1][2])
+  h.assert_match("^bob: Fix this", v[25][2][1])
+
+  -- thread_4 is on the base side; its label comes from the same place.
+  local label, hl = require("gh_review.destination").thread_label(state.get_thread("thread_4"))
+  h.assert_equal("+ draft reply", label)
+  h.assert_equal("GHReviewThreadPending", hl)
+end)
+
+h.run_test("The hover preview tags each comment too", function()
+  load_comments()
+  local diff = require("gh_review.diff")
+  vim.cmd("enew!")
+  local buf = vim.fn.bufnr("gh-review://RIGHT/src/new_file.ts", true)
+  vim.cmd("buffer " .. buf)
+  vim.bo[buf].buftype = "nofile"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(string.rep("x\n", 49) .. "x", "\n"))
+  state.set_right_bufnr(buf)
+  state.set_diff_path("src/new_file.ts")
+  vim.api.nvim_win_set_cursor(0, { 25, 0 })
+  diff.ACTIONS.preview[1][2]()
+  local preview = vim.api.nvim_get_current_buf()
+  h.assert_true(preview ~= buf, "the preview float has focus")
+  local tags = author_tags(preview, state.ns)
+  h.assert_equal(3, #tags)
+  h.assert_equal("[on GitHub]", tags[1].text)
+  h.assert_equal("[agent note]", tags[3].text)
+  h.assert_equal("GHReviewThreadAgent", tags[3].hl)
+  vim.cmd("close")
+  state.set_right_bufnr(-1)
+  vim.cmd("bwipeout! " .. buf)
+end)
+
+h.run_test("A resolved draft says it won't be published", function()
+  local draft_id = load_comments()
+  thread.open(draft_id)
+  press(state.get_thread_bufnr(), "<C-r>")
+  local t = state.get_thread(draft_id)
+  h.assert_true(t.isResolved)
+  local label, hl = require("gh_review.destination").thread_label(t)
+  h.assert_equal("→ resolved draft", label)
+  h.assert_equal("GHReviewThreadResolved", hl)
+  thread.open(draft_id)
+  local bufnr = state.get_thread_bufnr()
+  h.assert_equal(" RESOLVED GITHUB DRAFT · not published while resolved ", (banner(bufnr)))
+  h.assert_equal("[resolved draft]", author_tags(bufnr)[1].text)
+  thread.close_thread_buffer()
+end)
+
+h.run_test("The send, copy and publish panels open with where the text goes", function()
+  load_comments()
+  state.set_local_checkout(false)
+  local ns = vim.api.nvim_create_namespace("gh_review_send_panel")
+  local function first_line_hl()
+    return vim.api.nvim_buf_get_extmarks(0, ns, { 0, 0 }, { 0, -1 }, { details = true })[1][4].line_hl_group
+  end
+
+  gh_review.send()
+  h.assert_equal(" PASTED INTO THE AGENT, NOT SUBMITTED · nothing goes to GitHub ", panel_lines()[1])
+  h.assert_equal("GHReviewBannerAgent", first_line_hl())
+  send_panel.close()
+
+  gh_review.copy()
+  h.assert_equal(" COPIED TO THE CLIPBOARD · for the agent, not submitted to GitHub ", panel_lines()[1])
+  send_panel.close()
+
+  gh_review.submit_review()
+  h.assert_equal(" PUBLISHED ON GITHUB · visible to everyone on the PR (u: pending, only you see it) ",
+    panel_lines()[1])
+  h.assert_equal("GHReviewBannerPost", first_line_hl())
+  h.assert_false(gh_review.publish_preview():find("PUBLISHED", 1, true) ~= nil, "the banner is not in the preview")
+
+  goto_line("Comment: Rename this")
+  keys("e")
+  h.assert_match("Edit GitHub draft", vim.api.nvim_win_get_config(0).title[1][1])
+  keys("q")
+  send_panel.close()
+end)
 
 h.write_results("/tmp/gh_review_test_pr_drafts.txt")

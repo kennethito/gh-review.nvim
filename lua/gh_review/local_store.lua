@@ -151,14 +151,47 @@ function M.set_resolved(thread_id, resolved)
   return t
 end
 
+-- Viewed marks, path -> the file's fingerprint when it was ticked (see
+-- local_git.changed_files). Stores from before fingerprints hold `true`, which
+-- reconcile_viewed upgrades.
 function M.viewed(scope)
   return data.viewed[scope] or {}
 end
 
+-- `viewed`: the file's fingerprint (or true when unknown) to tick it, false or
+-- nil to untick it.
 function M.set_viewed(scope, path, viewed)
   data.viewed[scope] = data.viewed[scope] or {}
   data.viewed[scope][path] = viewed or nil
   M.save()
+end
+
+-- Untick every file whose diff has changed since it was ticked, the way GitHub
+-- does for a PR. `fingerprints` maps each file in the diff now to its
+-- fingerprint. A legacy `true` mark takes the current fingerprint. Marks on
+-- files no longer in the diff are kept: if one comes back with the same diff,
+-- it is still viewed. Saves once, only when something changed; returns the
+-- unticked paths.
+function M.reconcile_viewed(scope, fingerprints)
+  local marks = data.viewed[scope]
+  local changed = {}
+  if not marks then return changed end
+  local dirty = false
+  for path, mark in pairs(marks) do
+    local current = fingerprints[path]
+    if current and mark ~= current then
+      dirty = true
+      if mark == true then
+        marks[path] = current
+      else
+        marks[path] = nil
+        changed[#changed + 1] = path
+      end
+    end
+  end
+  if dirty then M.save() end
+  table.sort(changed)
+  return changed
 end
 
 local function is_unsent(t)

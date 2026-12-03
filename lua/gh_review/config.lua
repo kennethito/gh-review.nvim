@@ -29,16 +29,19 @@ M.defaults = {
   -- publishes them; false posts each one to GitHub when you write it.
   pr_drafts = true,
   -- "split" (side by side) or "unified" (the head file with removed lines drawn in).
-  diff_view = "split",
+  diff_view = "unified",
   -- Jumping from the head pane (gd, gF, :e) to another changed file opens it
   -- as a diff; to any other file ends the diff.
   diff_follow = true,
   -- What to mark inside a changed line: "word", "char", or "off".
   diff_inline = "word",
-  -- Where the files list sits, and its height (bottom) or width (left).
-  files_position = "bottom",
+  -- Where the files list sits: "bottom", "left", or "auto" (left when the
+  -- editor is at least files_auto_width columns wide as the review opens,
+  -- else bottom). files_size is its height (bottom) or width (left).
+  files_position = "auto",
+  files_auto_width = 160,
   -- How the changed files are listed: "flat", or "tree" (folders you can fold).
-  files_view = "flat",
+  files_view = "tree",
   files_size = { bottom = 12, left = 50 },
   keymaps = {
     -- Scope and send keys are off in the diff by default: the head pane is the
@@ -108,9 +111,14 @@ M.defaults = {
 
 M.options = vim.deepcopy(M.defaults)
 
+-- What files_position = "auto" settled on for the open review, so a resize
+-- never moves the list; nil until the list is first created.
+local auto_position = nil
+
 -- Restore defaults. Used by the test suite between cases.
 function M.reset()
   M.options = vim.deepcopy(M.defaults)
+  auto_position = nil
 end
 
 local function warn(msg)
@@ -261,8 +269,14 @@ end
 
 local function validate_files(opts)
   local ok = true
-  if opts.files_position ~= nil and opts.files_position ~= "bottom" and opts.files_position ~= "left" then
-    warn('files_position must be "bottom" or "left"')
+  local position = opts.files_position
+  if position ~= nil and position ~= "bottom" and position ~= "left" and position ~= "auto" then
+    warn('files_position must be "bottom", "left", or "auto"')
+    ok = false
+  end
+  local width = opts.files_auto_width
+  if width ~= nil and (type(width) ~= "number" or width < 1 or width % 1 ~= 0) then
+    warn("files_auto_width must be a positive whole number of columns")
     ok = false
   end
   if opts.files_view ~= nil and opts.files_view ~= "flat" and opts.files_view ~= "tree" then
@@ -303,8 +317,8 @@ function M.setup(opts)
   for key in pairs(opts) do
     if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "auto_refresh" and key ~= "commits" and key ~= "stack"
       and key ~= "files_position" and key ~= "files_view" and key ~= "files_size" and key ~= "diff_view" and key ~= "pr_drafts"
-      and key ~= "diff_inline" and key ~= "diff_follow" then
-      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, files_position, files_view, or files_size)", key))
+      and key ~= "diff_inline" and key ~= "diff_follow" and key ~= "files_auto_width" then
+      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, files_position, files_auto_width, files_view, or files_size)", key))
       ok = false
     end
   end
@@ -335,6 +349,31 @@ function M.setup(opts)
   if not ok then return end
 
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
+  M.forget_files_position()
+end
+
+-- Settle where the files list goes as it is created: "left" or "bottom",
+-- never "auto". "auto" is decided once per review, from the editor's width
+-- then.
+function M.resolve_files_position()
+  if M.options.files_position ~= "auto" then return M.options.files_position end
+  if not auto_position then
+    auto_position = vim.o.columns >= M.options.files_auto_width and "left" or "bottom"
+  end
+  return auto_position
+end
+
+-- Where the files list is: "left" or "bottom" (what "auto" settled on, or
+-- would settle on now when no list has been created yet).
+function M.files_position()
+  local position = M.options.files_position
+  if position ~= "auto" then return position end
+  return auto_position or (vim.o.columns >= M.options.files_auto_width and "left" or "bottom")
+end
+
+-- Let the next review decide "auto" afresh (when a review closes).
+function M.forget_files_position()
+  auto_position = nil
 end
 
 -- Apply a module's ACTIONS declaration to a buffer using the configured keys.

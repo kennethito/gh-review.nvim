@@ -18,8 +18,9 @@ syntax match ghThreadCodeLineNr '\v^\s+\d+' contained
 syntax match ghThreadCodeDiffMark '\v [+-] ' contained
 syntax match ghThreadCodeBar '│' contained
 
-" Author line: "alice (2025-01-15 10:30):"
-syntax match ghThreadAuthor '\v^\S+.*\(\d{4}-\d{2}-\d{2}.*\):$'
+" Author line: "alice (2025-01-15): [on GitHub]". The trailing tag says where the
+" comment went; it is coloured by an extmark, not here.
+syntax match ghThreadAuthor '\v^\S+.*\(\d{4}-\d{2}-\d{2}[^)]*\):\ze( \[[^\]]+\])?$'
 
 highlight default ghThreadHeader ctermfg=4 guifg=#61afef
 highlight default ghThreadStatus ctermfg=3 guifg=#e5c07b cterm=bold gui=bold

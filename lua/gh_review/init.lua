@@ -279,7 +279,12 @@ local function load_local(scope, arg, only_if_changed)
   if not store_path then return nil, "Could not find the git directory" end
   local_store.load(store_path)
 
+  -- A ticked file whose diff has changed since is unticked, as GitHub does;
+  -- a commit's diff never changes, so its marks never are.
   local viewed_key = commit and ("commit:" .. commit.key) or scope
+  local fingerprints = {}
+  for _, f in ipairs(files_list) do fingerprints[f.path] = f.fingerprint end
+  local changed_since_viewed = base.oid and local_store.reconcile_viewed(viewed_key, fingerprints) or {}
   state.set_local({
     scope = scope,
     files = files_list,
@@ -294,6 +299,7 @@ local function load_local(scope, arg, only_if_changed)
     commit = commit,
     viewed_key = viewed_key,
     viewed = local_store.viewed(viewed_key),
+    changed_since_viewed = changed_since_viewed,
   })
   state.set_threads(M.reanchor(root, local_store.threads_for(base.oid, commit and commit.key)))
   start_turn_watcher(root)
@@ -675,7 +681,10 @@ local function edit_comment(_, comment)
     print("That comment is on GitHub and is left alone")
     return
   end
-  send_panel.edit("Edit comment", (found.reply or found.comment).body, function(text)
+  local owner = found.thread or found.reply
+  local title = state.is_local_mode() and "Edit comment for the agent"
+    or (owner.agent_only and "Edit agent note (never published)" or "Edit GitHub draft")
+  send_panel.edit(title, (found.reply or found.comment).body, function(text)
     local_store.update_comment(id, text)
     refresh_after_store_change()
   end)
@@ -752,6 +761,8 @@ function M.open_publish_panel()
   end
   send_panel.open({
     title = "Publish drafts",
+    banner = { text = "PUBLISHED ON GITHUB · visible to everyone on the PR (u: pending, only you see it)",
+      hl = "GHReviewBannerPost" },
     preview = M.publish_preview,
     on_delete = delete_comment,
     on_edit = edit_comment,
@@ -787,7 +798,7 @@ function M.submit_review()
 
   local event_map = { Comment = "COMMENT", Approve = "APPROVE", ["Request changes"] = "REQUEST_CHANGES" }
   vim.ui.select({ "Comment", "Approve", "Request changes" }, {
-    prompt = "Submit review as:",
+    prompt = "Publish the review on GitHub (visible to everyone) as:",
   }, function(choice)
     if not choice then return end
     local event = event_map[choice]
@@ -1096,7 +1107,7 @@ end
 
 -- Open the panel that shows what will be sent; `actions` maps keys to what
 -- runs with the chosen threads.
-local function open_send_panel(title, actions)
+local function open_send_panel(title, banner, actions)
   local message = nothing_to_send()
   if message then
     print(message)
@@ -1115,6 +1126,7 @@ local function open_send_panel(title, actions)
   end
   send_panel.open({
     title = title,
+    banner = banner,
     categories = (not state.is_local_mode()) and M.send_categories or nil,
     preview = send_preview,
     actions = panel_actions,
@@ -1129,7 +1141,8 @@ end
 -- (on a PR) lets you pick which kinds go. Local comments are marked sent once
 -- they reach an agent; PR threads stay as they are on GitHub.
 function M.send()
-  open_send_panel("Send to agent", {
+  open_send_panel("Send to agent",
+    { text = "PASTED INTO THE AGENT, NOT SUBMITTED · nothing goes to GitHub", hl = "GHReviewBannerAgent" }, {
     { key = "<CR>", label = "send", fn = deliver },
     { key = "y", label = "copy", fn = copy_threads },
   })
@@ -1137,7 +1150,8 @@ end
 
 -- Copy the comments M.send would send.
 function M.copy()
-  open_send_panel("Copy review", {
+  open_send_panel("Copy review",
+    { text = "COPIED TO THE CLIPBOARD · for the agent, not submitted to GitHub", hl = "GHReviewBannerAgent" }, {
     { key = "<CR>", label = "copy", fn = copy_threads },
   })
 end
@@ -1226,6 +1240,8 @@ function M.close_silently()
   state.reset()
   local_store.reset()
   files.reset_mode()
+  -- files_position = "auto" decides afresh when the next review opens.
+  require("gh_review.config").forget_files_position()
   require("gh_review.stack.view").invalidate()
 end
 

@@ -57,12 +57,42 @@ local function command_lines()
   return lines
 end
 
+-- What the diff signs and the files list's per-row marks mean.
+local MARKERS = {
+  { "CT", "Comment thread: on GitHub, or sent to the agent (local)" },
+  { "CP", "Pending: draft not on GitHub, or not yet sent (local)" },
+  { "CR", "Resolved thread" },
+  { "CA", "Note for the agent only, never published (PR)" },
+  { "→ agent", "End of line: goes to the agent (note, or local review)" },
+  { "→ GitHub draft", "End of line: your draft, published by :GHReviewSubmit" },
+  { "[on GitHub]", "Comment tag; also [GitHub draft] [agent note] [pending review]" },
+  { "[not sent]", "Comment tag (local); [sent to agent] once sent" },
+  { "[x] [ ]", "File viewed / not viewed" },
+  { "[~]", "Not viewed: changed since you ticked it (local)" },
+  { "+N -N", "Lines added / deleted" },
+  { "A M D", "File added / modified / deleted" },
+  { "R C", "File renamed / copied" },
+  { "[N threads]", "Comment threads on the file" },
+}
+
+local function marker_lines()
+  local lines = { "Markers" }
+  for _, m in ipairs(MARKERS) do
+    -- Padded by display width: "→" is one column but three bytes.
+    local pad = string.rep(" ", math.max(1, 16 - vim.fn.strdisplaywidth(m[1])))
+    lines[#lines + 1] = "  " .. m[1] .. pad .. m[2]
+  end
+  return lines
+end
+
 function M.lines()
   local lines = {}
   for _, s in ipairs(SURFACES) do
     vim.list_extend(lines, surface_lines(s[1], s[2], s[3]))
     lines[#lines + 1] = ""
   end
+  vim.list_extend(lines, marker_lines())
+  lines[#lines + 1] = ""
   vim.list_extend(lines, command_lines())
   return lines
 end

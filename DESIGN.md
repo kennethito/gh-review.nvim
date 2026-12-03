@@ -92,6 +92,7 @@ lua/gh_review/
   files.lua                   Changed files list buffer
   diff.lua                    Side-by-side diff view with extmarks and virtual text
   thread.lua                  Thread/comment buffer for viewing and replying
+  destination.lua             Where a comment goes (agent or GitHub): banner, tags, labels
   local_git.lua               Git queries for local scopes: bases, snapshots, changed files, commit refs
   local_store.lua             Local-scope comments, saved per branch (commit reviews: one file) in the git directory
   commits.lua                 Commit scope: titles and labels, the commit list (one commit or a range)
@@ -202,7 +203,15 @@ Files changed (3)
   +0  -22  D  src/old_file.rs
 ```
 
-- Opens in a `botright` split, 12 lines high, with `winfixheight`.
+- Opens in a `botright` split, 12 lines high, with `winfixheight`, or a `topleft vsplit` 50 wide with
+  `winfixwidth` on the left (`files_size`). `files_position = "auto"` (the default) settles on left when
+  `vim.o.columns >= files_auto_width` (160) as the list is first created in a review
+  (`config.resolve_files_position`), and keeps that until the review closes (`init.close_silently` calls
+  `config.forget_files_position`), so a resize never moves it. Everything else asks
+  `config.files_position()`, which is always "left" or "bottom". `P` writes the flipped concrete value
+  into `config.options.files_position`, so it holds for the session.
+- Defaults: `diff_view = "unified"`, `files_view = "tree"`. Tests written against the side-by-side diff
+  and the flat bottom list pin those with `config.setup(h.classic({ ... }))` (`test/helpers.lua`).
 - Buffer type is `nofile` with `bufhidden=hide` (content survives when the window is closed and reopened via toggle).
 - `<CR>` opens the side-by-side diff for the file under the cursor.
 - `R` refreshes threads from GitHub and rerenders.
@@ -271,7 +280,7 @@ Review threads are indicated via extmarks (replacing the legacy `sign_define`/`s
 - `CR` (green, `GHReviewThreadResolved`) — resolved thread.
 - `CP` (yellow, `GHReviewThreadPending`) — thread with a pending review comment.
 
-Each extmark also carries virtual text at end-of-line showing the first comment’s author and a truncated body (up to 60 characters), highlighted with `GHReviewVirtText` (dim italic). This gives at-a-glance context without opening the thread.
+Each extmark also carries virtual text at end-of-line showing the first comment’s author and a truncated body (up to 60 characters), highlighted with `GHReviewVirtText` (dim italic). This gives at-a-glance context without opening the thread. A thread not plainly on GitHub gets a coloured label first (`→ agent`, `→ GitHub draft`, `+ note for agent`, `+ draft reply`, `→ pending review`), from `destination.lua`, which also gives the comment buffer's winbar banner and each author line's tag, so every surface agrees on where a comment goes.
 
 `place_signs()` iterates threads for the current file and places extmarks on the appropriate side (left or right buffer) at the thread’s line number. For outdated threads where `line` is null, it falls back to `originalLine`.
 
@@ -306,12 +315,13 @@ All keymaps include `desc` fields, making them discoverable via which-key.nvim a
 A horizontal split at the bottom for viewing and replying to threads:
 
 ```
+ GITHUB DRAFT · published with :GHReviewSubmit  (ga to switch)     <- winbar
 Thread on src/main.rs:42  [Active]
 ────────────────────────────────────────────────────────────
   42 + │ let x = foo();
 ────────────────────────────────────────────────────────────
 
-alice (2025-01-15):
+alice (2025-01-15): [on GitHub]
   Looks good
 
 ── Reply below (Ctrl-S to submit, Ctrl-R to resolve, Ctrl-Q to cancel, g? help) ──
@@ -398,6 +408,17 @@ so the files list, diff, signs, thread buffer, and navigation work unchanged:
 - `init.reanchor()` moves right-side threads with their code when the file changes (an agent's edits):
   to the match of `anchor` nearest the saved line, or `isOutdated` when it's gone. It applies on load,
   before sending, and after a reply or resolve; the store keeps the original positions.
+- Viewed marks: `data.viewed[viewed_key][path]` holds the file's fingerprint when it was ticked,
+  `"<base blob>:<head blob>"` (all zeros for the missing side of an added or deleted file; a rename's
+  base is its old path's blob), which `local_git.changed_files` reads from `git diff --raw --no-abbrev`
+  in the call that lists the files, so no extra process. On each load, `local_store.reconcile_viewed`
+  removes marks whose fingerprint differs from the current one (saving once, only on a change) and
+  upgrades a legacy `true` to the current fingerprint. Marks on files outside the diff are kept, so a
+  file that comes back with the same diff is still viewed. The unticked paths go to
+  `state.set_local(changed_since_viewed)`, which keeps them per review (root, branch, viewed key) for
+  the Neovim session (`state.reset()` keeps them) until the file is ticked again or leaves the diff, and the files list shows them as
+  `[~]` (a folder row too, when one under it is). A file changed and then reverted stays unticked,
+  since its mark is gone. Skipped when the scope has no base (turn without a baseline).
 - Refresh (`R` in the files list, `gR` in a diff, and a turn ending) runs `init.reload_local()`: files,
   threads, and signs update in place, keeping an open comment draft, the diff, and the cursor. Only a
   moved base reopens the diff.
@@ -441,7 +462,8 @@ a no-checkout PR for the head side that does:
   instead of the working tree, so comments never move or go outdated as the working tree changes (the
   commit never does, so they stay at their saved line).
 - Viewed marks use the store key `commit:<key>` (`local_info.viewed_key`; the other scopes use the scope
-  name), read in `load_local` and written in `files.set_checked`.
+  name), read in `load_local` and written in `files.set_checked`. Fingerprints never change here, so
+  no mark is ever unticked.
 - No auto-refresh: `set_scope` stops the `GHReviewAutoRefresh` group when entering the scope (a
   working-tree scope may have started it), and `autorefresh` checks `state.is_working_tree()` where it
   requests and runs. `R` re-resolves the argument; `reload_local` reopens the open diff when the base or
@@ -549,6 +571,17 @@ list redraws every 25 files. The result is cached per scope, base and file list,
 scope switches and refreshes. `rows.lua` draws each subtree once and references it elsewhere. Notes in
 the diff use their own namespace, cleared when the diff closes.
 
+Row layout: frame and entry rows start with a two-column mark slot (the edge mark `⇢`/`⇉` if any, else
+the status mark, else blank; only the edge mark has its own highlight), then the tree guides from
+`rows.guides(rows)`, then the label. Guides are three columns per level (`│  ` or `   ` for each
+ancestor level, by whether that ancestor has later siblings; `├─ ` or `└─ ` on the row's own level, by
+whether it does), computed in one backward pass (later siblings) and one forward pass; section, file
+and hunk rows end every tree. So a label's column depends only on its depth: before this, the mark sat
+in the indentation and an unmarked row lined up with the marked children of the sibling above it. The
+guides take `GHReviewStackGuide` (links to `NonText`). Folding reads `row.depth`, and `<CR>`, `gS` and
+`target` use line numbers, so none of them read columns. `view.render({ result, rows })` draws given
+rows instead of the review's build, for tests.
+
 ## PR drafts (`pr_drafts.lua`)
 
 With `pr_drafts` (default), PR comments go to the same `local_store` local scopes use, at a path keyed by
@@ -608,6 +641,8 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_agent.lua`      | Message format, herdr candidates and paste, reviewr and clipboard fallbacks |
 | `test_turn.lua`       | Status folding, turn edges, snapshots, watcher, baseline ref precedence |
 | `test_autorefresh.lua` | Focus, window-entry and save reloads, debounce, unchanged skip, `gR`, options |
+| `test_files_position.lua` | Layout defaults, `files_position = "auto"` left/bottom by width, threshold, decided once per review, fixed positions, `P` after auto, validation |
+| `test_viewed.lua`     | Local viewed fingerprints: stored blobs, unticking with `[~]` on change (added, deleted, renamed), unrelated changes, re-tick, revert, legacy `true`, moved base, autorefresh, folder rows, commit scope |
 | `test_stack_build.lua` | Generator on a Lua fixture repo: statuses, callers, dynamic edges, recursion, grouping, shared, limits, cache |
 | `test_stack_elixir.lua` | Elixir adapter (skipped without the parser): heads, arities, aliases, imports, captures, pipes, triples, test frames, data keys |
 | `test_pr_drafts.lua`  | Drafts with GraphQL stubbed: nothing sent on `:w`, reply drafts, reload, publish order and arguments, partial failure, upload-only, discard, `pr_drafts = false` |

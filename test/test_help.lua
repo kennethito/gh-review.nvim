@@ -53,6 +53,23 @@ h.run_test("Help lists the commands with their descriptions", function()
   h.assert_match(":GHReviewSend%s+Send comments to a running coding agent", text)
 end)
 
+h.run_test("Help explains the comment signs and file list marks", function()
+  local text = help_text()
+  h.assert_match("\nMarkers\n", text)
+  for _, sign in ipairs({ "CT", "CP", "CR", "CA" }) do
+    h.assert_match("\n  " .. sign .. "%s+%S", text, sign)
+  end
+  h.assert_match("\n  A M D%s+File added / modified / deleted", text)
+  h.assert_match("\n  R C%s+File renamed / copied", text)
+  h.assert_match("\n  %[x%] %[ %]%s+File viewed", text)
+  h.assert_match("\n  %[~%]%s+Not viewed: changed since you ticked it", text)
+  h.assert_match("\n  → agent%s+End of line: goes to the agent", text)
+  h.assert_match("\n  → GitHub draft%s+End of line: your draft", text)
+  h.assert_match("\n  %[on GitHub%]%s+Comment tag", text)
+  h.assert_match("\n  %[not sent%]%s+Comment tag %(local%)", text)
+  h.assert_true(text:find("Markers", 1, true) < text:find("\nCommands", 1, true), "Markers before Commands")
+end)
+
 h.run_test("q closes the help and returns to the files list", function()
   press("q")
   h.assert_false(help.is_open())

@@ -17,7 +17,7 @@ local commits = require("gh_review.commits")
 local local_git = require("gh_review.local_git")
 
 -- The real herdr watcher must not run against the temp repo.
-config.setup({ turn = { watch = false } })
+config.setup(h.classic({ turn = { watch = false } }))
 autorefresh.delay = 40
 
 local dir, sha = repo.commits_repo()
@@ -751,12 +751,11 @@ h.run_test("The list opens with no review open", function()
 end)
 
 h.run_test("commits.limit caps the list", function()
-  config.setup({ commits = { limit = 2 } })
+  config.setup(h.classic({ commits = { limit = 2 } }))
   gh_review.pick_commit()
   h.assert_equal(2, #list_lines())
   commits.close()
-  config.reset()
-  config.setup({ turn = { watch = false } })
+  config.setup(h.classic({ turn = { watch = false } }))
 end)
 
 h.run_test("The files list's c key opens the list", function()
@@ -799,7 +798,7 @@ h.run_test("The commit list marks the commits under review and is reachable from
 end)
 
 h.run_test("The commit list's keys are configurable and listed in the help", function()
-  config.setup({ keymaps = { commits = { open = "o", help = "g?" } } })
+  config.setup(h.classic({ keymaps = { commits = { open = "o", help = "g?" } } }))
   gh_review.pick_commit()
   local bufnr = commits.list_bufnr()
   local n = vim.api.nvim_buf_call(bufnr, function() return vim.fn.maparg("o", "n", false, true) end)
@@ -815,19 +814,17 @@ h.run_test("The commit list's keys are configurable and listed in the help", fun
   h.assert_match("Commit list\n", text)
   h.assert_match("\n  o%s+Review a commit, or the selected range %(also visual%)", text)
   h.assert_match("\n  q%s+Close the commit list", text)
-  config.reset()
-  config.setup({ turn = { watch = false } })
+  config.setup(h.classic({ turn = { watch = false } }))
 
   local warned = notifications(function()
-    config.setup({ keymaps = { commits = { pick = "x" } } })
+    config.setup(h.classic({ keymaps = { commits = { pick = "x" } } }))
   end)
   h.assert_match('unknown keymap action "pick" for surface "commits"', warned[1])
   warned = notifications(function()
-    config.setup({ keymaps = { comits = { open = "x" } } })
+    config.setup(h.classic({ keymaps = { comits = { open = "x" } } }))
   end)
   h.assert_match("expected diff, files, thread, or commits", warned[1])
-  config.reset()
-  config.setup({ turn = { watch = false } })
+  config.setup(h.classic({ turn = { watch = false } }))
 end)
 
 -- ------- Commands and completion -------
