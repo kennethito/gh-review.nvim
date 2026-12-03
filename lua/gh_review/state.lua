@@ -238,11 +238,21 @@ function M.set_pr(data)
   end
 end
 
+-- Called after every change to the threads (set_threads, set_thread), when
+-- set: the comments list (comments.lua) refreshes itself from it. reset()
+-- does not call it; closing the review clears the list itself.
+M.on_threads_changed = nil
+
+local function threads_changed()
+  if M.on_threads_changed then M.on_threads_changed() end
+end
+
 function M.set_threads(thread_nodes)
   threads = {}
   for _, t in ipairs(thread_nodes) do
     threads[t.id] = t
   end
+  threads_changed()
 end
 
 function M.get_threads() return threads end
@@ -253,6 +263,7 @@ end
 
 function M.set_thread(id, data)
   threads[id] = data
+  threads_changed()
 end
 
 function M.get_threads_for_file(path)

@@ -93,6 +93,7 @@ lua/gh_review/
   diff.lua                    Side-by-side diff view with extmarks and virtual text
   thread.lua                  Thread/comment buffer for viewing and replying
   destination.lua             Where a comment goes (agent or GitHub): banner, tags, labels
+  comments.lua                `:GHReviewComments`: every thread in a quickfix list, routed into the review, kept current
   local_git.lua               Git queries for local scopes: bases, snapshots, changed files, commit refs
   local_store.lua             Local-scope comments, saved per branch (commit reviews: one file) in the git directory
   commits.lua                 Commit scope: titles and labels, the commit list (one commit or a range)
@@ -367,6 +368,17 @@ Comment reactions from GitHub are displayed after each comment body as emoji wit
 ### Statusline component
 
 `require("gh_review").statusline()` returns an empty string when no review is active, or a summary like `PR #42 · reviewing · 4 threads`. Users can integrate this into their statusline plugin (lualine, heirline, etc.).
+
+### Comments list (`comments.lua`)
+
+`:GHReviewComments` (`require("gh_review").comments()`) puts every thread of the open review in a quickfix list titled "gh-review comments": one item per thread, sorted by path, line, side, id; the text is `destination.thread_tag()` (the same words as the comment tags and end-of-line labels, plus `resolved`, `outdated`, `base`) and the first comment's first line, with `(+N replies)`.
+
+Jumps go through the review, never to a plain file: a base-side comment's line is an old line number, and commit and PR scopes show the head in a scratch buffer. So every item points at one hidden scratch "router" buffer (named `[gh-review comments]`, outside the `gh-review://` namespace that close wipes and autorefresh watches), shows its path through the item's `module`, and carries `{ path, line, side, id }` in `user_data`.
+
+- `<CR>` is mapped in every quickfix buffer (`FileType qf`). When the current list is ours and the window is not a location list, it sets the list's index, leaves the quickfix window and calls `diff.open(path, { line, side })`; otherwise it replays the builtin `<CR>`.
+- `:cc`, `:cnext`, `:cprev` (`]q` / `[q`) have no event of their own, so they load the router into a window. Its `BufEnter` schedules `route()` (after the jump has set the cursor): the window gets its previous buffer back, or, when that was a scratch pane (`bufhidden=wipe`, gone as the router replaced it), the window closes and `show_diff` rebuilds the panes; then the current entry opens as above. A quickfix buffer as the previous one counts as nothing to put back: from the list window Vim splits a new window for the jump, whose alternate buffer is the list. From a comment buffer with unsaved text Vim itself refuses the jump (E37, `bufhidden=wipe`), and the text stays. Head-side entries in working-tree scopes go the same way rather than to the real file, so every scope and side has one path.
+
+The list is ours by id. Re-running replaces it in place (`setqflist({}, "r", { id = ... })`) and moves to it in the stack with `:colder` / `:cnewer`. `state.set_threads()` and `state.set_thread()`, the only writers of the thread table, call `state.on_threads_changed`, which comments.lua sets: while the list is still in the stack it is rebuilt once on the next tick, keeping the current entry on the same thread, without opening it or making it current. Comment saves, resolves, sends, `refresh_threads`, `reload_local` and scope switches all arrive that way. `close_silently()` empties the list (`state.reset()` bypasses the hook); it stays in the stack and refills when a review opens.
 
 ### `vim.ui.select` / `vim.ui.input`
 
@@ -667,4 +679,5 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 Headless Neovim constraints:
 - `startinsert` crashes in headless mode; tests pass body content directly to `open_new()` instead.
 - `vim.o.hidden = true` is needed so tests can switch away from modified buffers without triggering E37.
+| `test_comments.lua`   | `:GHReviewComments`: no review, entries across files sorted, tags (draft, agent, resolved, outdated, base, sent / not sent, draft reply), reply counts, `<CR>` routes to `diff.open`, replace in place, other lists untouched, current entry kept, emptied on close, refresh on save / refresh / reload / scope switch, `:cc` / `:cnext` / `:cprev` into the base and head panes (real file and commit scratch pane, from the list window, unified view), `<CR>` on another list |
 - `bufhidden=hide` is needed to keep buffer content alive when switching windows.

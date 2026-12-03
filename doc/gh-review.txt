@@ -161,6 +161,30 @@ A quick-start sequence for either workflow: >
 :GHReviewDiscard        Discard the pending review.  Prompts for confirmation,
                         then deletes the review and all its pending comments.
 
+                                                           *:GHReviewComments*
+:GHReviewComments       Fill a quickfix list titled "gh-review comments"
+                        with every comment thread of the open review, all
+                        files, resolved, outdated and sent ones too, sorted
+                        by file then line, and open it at the bottom.  Each
+                        line starts with a tag in the words the comment
+                        buffer uses: where it goes (`agent`, `GitHub draft`,
+                        `on GitHub`, `+ draft reply`, ...), `sent` or `not
+                        sent` (local scopes), `resolved`, `outdated`, and
+                        `base` for a comment on the old side; then the first
+                        line of the first comment and `(+N replies)`.
+                        `<CR>` in the list, `:cc`, `:cnext` and `:cprev`
+                        (`]q` / `[q`) open the comment in the review: its
+                        file's diff, the base pane for a base-side comment,
+                        at its line, in every scope.  From a comment
+                        buffer with unsaved text Vim refuses the jump (E37);
+                        save or leave the comment first.
+                        Running it again replaces the list in place.  While
+                        the list is in the quickfix stack it follows the
+                        comments as they are added, resolved, sent or
+                        reloaded, without opening or making it current;
+                        other quickfix lists are never touched.  Closing the
+                        review empties it.
+
                                                                *:GHReviewHelp*
 :GHReviewHelp           Show every configured key and command in a float
                         (also `?` in the files list, `g?` in the diff and
@@ -530,10 +554,12 @@ For your own global maps that act on the open review from any window:
     require("gh_review").jump_thread(dir)   next (1) / previous (-1)
                                             thread, from a review diff pane
 
-`toggle` and `jump_thread` only print a message when no review is open.
+`toggle`, `jump_thread` and `comments` only print a message when no review
+is open.
 
 Example with lualine: >lua
 
+    require("gh_review").comments()         as |:GHReviewComments|
     require("lualine").setup({
       sections = {
         lualine_x = { require("gh_review").statusline },

@@ -32,6 +32,7 @@ local function get_thread_line(t)
   end
   return 0
 end
+M.thread_line = get_thread_line
 
 -- Remove a trailing empty string from split output.
 local function trim_trailing_empty(lines)

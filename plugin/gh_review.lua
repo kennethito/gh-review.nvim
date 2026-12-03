@@ -73,6 +73,10 @@ vim.api.nvim_create_user_command("GHReviewDiscard", function()
   require("gh_review").discard_review()
 end, { nargs = 0, desc = "Discard the pending review, or unsent local comments" })
 
+vim.api.nvim_create_user_command("GHReviewComments", function()
+  require("gh_review").comments()
+end, { nargs = 0, desc = "List every comment thread in the quickfix list" })
+
 vim.api.nvim_create_user_command("GHReviewHelp", function()
   require("gh_review.help").open()
 end, { nargs = 0, desc = "Show every key and command" })

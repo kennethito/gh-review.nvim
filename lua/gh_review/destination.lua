@@ -69,6 +69,36 @@ function M.thread_label(t)
   return nil
 end
 
+-- A thread's tag in the comments list (comments.lua), in the words the
+-- labels above use: where it goes ("agent", "GitHub draft", "on GitHub", a
+-- reply of yours on someone's thread), whether a local one has been sent,
+-- then resolved, outdated, and "base" for a comment on the old side.
+-- "[GitHub draft · outdated · base]".
+function M.thread_tag(t)
+  local parts = {}
+  local nodes = state.get(state.get(t, "comments", {}), "nodes", {})
+  if state.is_local_mode() then
+    local unsent = false
+    for _, c in ipairs(nodes) do
+      if review_state(c) == "PENDING" then unsent = true end
+    end
+    parts = { "agent", unsent and "not sent" or "sent" }
+  else
+    local label = M.thread_label(t)
+    if not label then
+      parts = { "on GitHub" }
+    elseif label:find("^%+ ") then
+      parts = { "on GitHub", label }
+    else
+      parts = { (label:gsub("^→ ", "")) }
+    end
+  end
+  if state.get(t, "isResolved", false) and not parts[1]:find("resolved") then parts[#parts + 1] = "resolved" end
+  if state.get(t, "isOutdated", false) then parts[#parts + 1] = "outdated" end
+  if state.get(t, "diffSide", "RIGHT") == "LEFT" then parts[#parts + 1] = "base" end
+  return "[" .. table.concat(parts, " · ") .. "]"
+end
+
 -- What the comment buffer's banner says about where a new comment or reply
 -- goes. agent_only and locked are the buffer's switch state (PR drafts only);
 -- resolved_draft: the buffer is a resolved draft thread, which is not published.

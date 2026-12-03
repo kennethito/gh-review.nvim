@@ -1219,6 +1219,13 @@ function M.jump_thread(dir)
   diff.jump_thread(dir)
 end
 
+-- Every comment thread of the open review in a quickfix list (comments.lua),
+-- opened at the bottom; <CR> and :cnext open each in the review.
+function M.comments()
+  if not M.is_open() then return no_review() end
+  require("gh_review.comments").open()
+end
+
 -- Statusline component for integration with statusline plugins.
 function M.statusline()
   if state.is_local_mode() then
@@ -1276,6 +1283,10 @@ function M.close_silently()
   step("thread teardown", thread.close_thread_buffer)
   step("diff teardown", diff.close_diff)
   step("files list teardown", files.close)
+  -- Emptied rather than left pointing into a review that is gone.
+  step("comments list", function()
+    if package.loaded["gh_review.comments"] then require("gh_review.comments").clear() end
+  end)
 
   -- Wipe any remaining gh-review buffers
   for _, bufinfo in ipairs(vim.fn.getbufinfo()) do

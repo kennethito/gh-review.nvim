@@ -334,6 +334,7 @@ gF                      Jump to the file with LSP (checkout only)
 ## Files list mappings
 
 | Key       | Action                                     |
+| `:GHReviewComments` | List every comment thread in the quickfix list, tagged (`[GitHub draft]`, `[agent · sent]`, `[on GitHub · resolved · base]`, ...); `<CR>`, `:cnext` / `:cprev` open each in the review, on its side. Kept current as comments change |
 |-----------|--------------------------------------------|
 | `<CR>`    | Open the file’s diff (`diff_view`: unified or side by side) |
 | `<Space>` | Toggle the file’s reviewed state (on a folder: every file under it) |
@@ -431,12 +432,13 @@ For global maps (e.g. under a `<leader>` prefix) that act on the open review fro
 - `require("gh_review").toggle(what)`: what `:GHReviewToggle` does; `what` is `"view"`, `"files"`, `"stack"`, `"tree"` or `"position"`.
 - `require("gh_review").jump_thread(dir)`: next (`1`) or previous (`-1`) thread, like `]t` / `[t`, from a review diff pane.
 
-The last two only print a message when no review is open (or, for `jump_thread`, outside a diff pane). The commands (`:GHReviewScope`, `:GHReviewSend`, ...) cover the rest; `:GHReviewScope <scope>` opens that scope when no review is open and switches the open one otherwise.
+The last three only print a message when no review is open (or, for `jump_thread`, outside a diff pane). The commands (`:GHReviewScope`, `:GHReviewSend`, ...) cover the rest; `:GHReviewScope <scope>` opens that scope when no review is open and switches the open one otherwise.
 
 ## Comparison with other plugins
 
 | Feature                          | gh-review.nvim      | [gh-review.vim][]   | [ghlite.nvim][]     | [gh.nvim][]         | [octo.nvim][]       |
 |----------------------------------|---------------------|---------------------|---------------------|---------------------|---------------------|
+- `require("gh_review").comments()`: what `:GHReviewComments` does.
 | **Platform**                     | Neovim 0.10+        | Vim 9.0+            | Neovim 0.10+        | Neovim              | Neovim 0.10+        |
 | **PR review: side-by-side diff** | Yes                 | Yes                 | Via diffview.nvim   | Yes                 | Yes                 |
 | **PR review: comments/threads**  | Yes                 | Yes                 | Yes                 | Yes                 | Yes                 |
