@@ -69,6 +69,7 @@ require("gh_review").setup({
   diff_view = "unified",     -- or "split" (side by side)
   diff_inline = "word",      -- mark changed words in a line: "word", "char", or "off"
   diff_follow = true,        -- a jump (gd, gF, :e) to another changed file opens it as a diff
+  reload_guard = true,       -- ask before :w undoes changes reloaded from disk (see "Staying current")
   files_position = "auto",   -- "left" when the editor is at least files_auto_width columns wide as a review opens, else "bottom"; or "left" / "bottom"
   files_auto_width = 160,
   files_view = "tree",       -- changed files grouped in folders you can fold; or "flat"
@@ -243,6 +244,8 @@ Review your own working tree, or an agent's changes, the same way: no PR and no 
 **Last turn.** Inside herdr, gh-review watches the agents in the worktree while Neovim runs and snapshots the worktree when they start working (`refs/worktree/gh-review/turn-base`); when the turn ends, an open turn review refreshes. Otherwise it uses the newest baseline left by [herdr-reviewr](https://github.com/persiyanov/herdr-reviewr) or reviewr.nvim, or one you mark yourself with `:GHReviewTurn` before prompting.
 
 **Staying current.** An open local review (uncommitted, branch or last turn) re-reads git and comments by itself when Neovim regains focus, when you move into the review from a window outside it (for terminals that do not report focus), and when you save a file in the repository (`:w` in the head pane counts). Events within half a second share one reload; nothing is redrawn when the working tree has not changed; and a reload that comes due while you are in insert mode or the command line waits until you leave it. Switch either trigger off with `auto_refresh = { focus = false }` or `{ save = false }`. A PR review refreshes only with `R` or `gR`, since that asks GitHub, and a commit review only with those too, since a commit does not change.
+
+**Undo past an agent's edits.** Neovim keeps each reload of a changed file as an undo step, so undoing far enough in the head pane brings back the text from before the agent's edits, and `:w` would then overwrite them without Vim's usual "changed since reading" warning. For files the review has shown, a write whose undo state has gone back past the latest reload from disk asks first (`foo.ex: this write undoes changes reloaded from disk at 1:59 PM. Write anyway?`); Cancel leaves the file alone. Undo and redo within your own edits after the reload never asks. The guard stays on the buffer after the review closes; `reload_guard = false` turns it off.
 
 ### Reviewing a commit
 

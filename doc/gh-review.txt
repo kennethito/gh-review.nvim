@@ -675,6 +675,23 @@ TURN ~
 `watch` watches herdr agents for the last-turn baseline (|gh-review-turn|).
 `refresh_on_end` refreshes an open last-turn review when the turn ends.
 
+RELOAD GUARD ~
+                                                     *gh-review-reload-guard*
+
+Neovim keeps each reload of a changed file ('autoread' with |:checktime|, or
+|:e!|) as an undo step ('undoreload').  Undoing past one brings back the text
+from before it, and since the file's time still matches the last read, |:w|
+would overwrite the reloaded changes (an agent's edits) with no warning.
+
+For every file the review has shown as the real file, a write whose undo
+state does not descend from the latest reload asks first: "foo.ex: this write
+undoes changes reloaded from disk at 1:59 PM. Write anyway?".  Cancel aborts
+the write (also from |:wa| and mappings such as `<cmd>w<cr>`) and leaves the
+file alone; Write goes ahead and the reload stops being guarded.  Undo and
+redo among your own edits after the reload, or a new edit made from the
+reloaded text, never ask.  The guard stays on the buffer after the review
+closes.  `reload_guard = false` turns it off.
+
 AUTO REFRESH ~
                                                      *gh-review-auto-refresh*
 
@@ -717,6 +734,9 @@ STACK AND LAYOUT ~
                                <C-o>) to another changed file opens it as a
                                diff at that line; to any other file ends the
                                diff and leaves the plain file.
+    reload_guard = true,       ask before writing a reviewed file whose undo
+                               has gone back past a reload from disk
+                               (|gh-review-reload-guard|).
     diff_inline = "word",      mark changed words in a line; "char" or "off".
                                Side by side this sets 'diffopt' inline:word
                                (Neovim 0.12+) while a review diff is open.

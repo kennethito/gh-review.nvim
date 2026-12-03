@@ -431,6 +431,18 @@ so the files list, diff, signs, thread buffer, and navigation work unchanged:
   re-requested on InsertLeave/CmdlineLeave. The autocmds live in the `GHReviewAutoRefresh` group, created
   by `set_scope` and deleted in `close_silently`; handlers also check `is_working_tree()` so a PR or commit
   review is never touched. Options: `auto_refresh = { focus, save }`.
+- `reload_guard.lua`: `setup_diff_buffer` marks every real-file head buffer (split and unified, and files
+  reached by `diff_follow`) once, with buffer-local autocmds in the `gh_review_reload_guard` group that
+  live as long as the buffer. Every BufReadPost after the mark is a reload (`:checktime` with 'autoread',
+  `reload_local`'s `checktime`, `:e!`; FileChangedShellPost only follows the first kind), and records
+  `undotree().seq_cur`, the undo state the reload produced ('undoreload' keeps it as an undo step), with
+  `os.time()`. BufWritePre asks (`M.confirm`, a seam for tests) when that state is not on the path from
+  the root to `seq_cur`: the path is found by walking `undotree().entries`, where an entry's `alt` list
+  branches off the entries before it, since seq numbers alone say nothing across branches. State 0 is
+  everyone's ancestor, so with no reload nothing asks. The check is a Vim script command (`if
+  !v:lua...allow_write(...) | throw ... | endif`), because only a Vim script exception aborts a write from
+  BufWritePre: an error from a Lua callback is reported and the write goes ahead (typed `:w`,
+  `<cmd>w<cr>` and `:wa` alike). Confirming forgets the reload. Option: `reload_guard`.
 
 ### Commit scope
 
@@ -643,6 +655,7 @@ Tests run in headless Neovim (`nvim --clean --headless`) and use a custom `run_t
 | `test_autorefresh.lua` | Focus, window-entry and save reloads, debounce, unchanged skip, `gR`, options |
 | `test_files_position.lua` | Layout defaults, `files_position = "auto"` left/bottom by width, threshold, decided once per review, fixed positions, `P` after auto, validation |
 | `test_review_api.lua` | `is_open`, `toggle` / `:GHReviewToggle` from the diff pane (view, files, stack, tree, position), unknown names, `jump_thread`, the no-review messages |
+| `test_reload_guard.lua` | Reloads recorded (checktime, `:e!`), undo past a reload then write (prompt, cancel keeps the file, confirm writes and resets), a new branch after undoing past it, undo/redo after it, no reload, typed `:w`, `<cmd>w<cr>`, `:wa`, the switch and its validation, unmarked buffers, head buffers marked in both views and after close |
 | `test_viewed.lua`     | Local viewed fingerprints: stored blobs, unticking with `[~]` on change (added, deleted, renamed), unrelated changes, re-tick, revert, legacy `true`, moved base, autorefresh, folder rows, commit scope |
 | `test_stack_build.lua` | Generator on a Lua fixture repo: statuses, callers, dynamic edges, recursion, grouping, shared, limits, cache |
 | `test_stack_elixir.lua` | Elixir adapter (skipped without the parser): heads, arities, aliases, imports, captures, pipes, triples, test frames, data keys |

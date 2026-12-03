@@ -35,6 +35,9 @@ M.defaults = {
   diff_follow = true,
   -- What to mark inside a changed line: "word", "char", or "off".
   diff_inline = "word",
+  -- Ask before writing a reviewed file whose undo has gone back past a reload
+  -- from disk (an agent's edits), which :w would otherwise overwrite silently.
+  reload_guard = true,
   -- Where the files list sits: "bottom", "left", or "auto" (left when the
   -- editor is at least files_auto_width columns wide as the review opens,
   -- else bottom). files_size is its height (bottom) or width (left).
@@ -317,8 +320,8 @@ function M.setup(opts)
   for key in pairs(opts) do
     if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "auto_refresh" and key ~= "commits" and key ~= "stack"
       and key ~= "files_position" and key ~= "files_view" and key ~= "files_size" and key ~= "diff_view" and key ~= "pr_drafts"
-      and key ~= "diff_inline" and key ~= "diff_follow" and key ~= "files_auto_width" then
-      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, files_position, files_auto_width, files_view, or files_size)", key))
+      and key ~= "diff_inline" and key ~= "diff_follow" and key ~= "files_auto_width" and key ~= "reload_guard" then
+      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, reload_guard, files_position, files_auto_width, files_view, or files_size)", key))
       ok = false
     end
   end
@@ -329,6 +332,10 @@ function M.setup(opts)
   end
   if opts.diff_follow ~= nil and type(opts.diff_follow) ~= "boolean" then
     warn("diff_follow must be a boolean")
+    ok = false
+  end
+  if opts.reload_guard ~= nil and type(opts.reload_guard) ~= "boolean" then
+    warn("reload_guard must be a boolean")
     ok = false
   end
   if opts.pr_drafts ~= nil and type(opts.pr_drafts) ~= "boolean" then

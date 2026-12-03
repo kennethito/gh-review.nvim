@@ -662,6 +662,8 @@ local function setup_diff_buffer(bufnr, name, path, content, real_file)
   if real_file then
     -- Real file on disk: don't touch buftype or content
     vim.bo[bufnr].bufhidden = "hide"
+    -- Agents rewrite it under the review: guard writes after undoing past a reload.
+    require("gh_review.reload_guard").mark(bufnr)
   else
     vim.bo[bufnr].buftype = "nofile"
     vim.bo[bufnr].bufhidden = "wipe"
