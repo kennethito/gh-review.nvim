@@ -81,6 +81,7 @@ M.defaults = {
     },
     files = {
       open          = "<CR>",
+      open_mouse    = "<2-LeftMouse>",  -- does what open does
       toggle_viewed = "<Space>",
       refresh       = "R",
       toggle_files  = "gf",

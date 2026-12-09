@@ -504,6 +504,9 @@ Mappings:
 
 <CR>                    Open the diff for the file under cursor, unified or
                         side by side (`diff_view`).
+<2-LeftMouse>           Double-click: the same as <CR> on that row, in the
+                        flat list, the folder tree and the stack view
+                        (`open_mouse`).
 <Space>                 Toggle the reviewed state of the file under cursor.
                         On a folder row (tree layout): mark every file under
                         it reviewed, or unmark them all if all already are.
@@ -644,6 +647,7 @@ Defaults, by surface: >lua
     },
     files = {
       open          = "<CR>",
+      open_mouse    = "<2-LeftMouse>",
       toggle_viewed = "<Space>",
       refresh       = "R",
       toggle_files  = "gf",

@@ -161,6 +161,18 @@ h.run_test("A see-above row jumps to the expanded frame", function()
   h.assert_false(buf_lines()[now]:find("↪") ~= nil)
 end)
 
+h.run_test("Double-click on a see-above row jumps like <CR>", function()
+  local ref = cursor_on("↪ app%.core%.fresh%([%w, ]*%)")
+  -- The first click has already put the cursor on the row; call the mapping
+  -- rather than feed a click, which would land wherever the mouse is.
+  local map = vim.fn.maparg("<2-LeftMouse>", "n", false, true)
+  h.assert_true(map.callback ~= nil, "double-click is mapped")
+  map.callback()
+  local now = vim.fn.line(".")
+  h.assert_true(now ~= ref)
+  h.assert_false(buf_lines()[now]:find("↪") ~= nil)
+end)
+
 h.run_test("]s steps through changed frames in stack order", function()
   local order = view.changed_order()
   h.assert_true(#order >= 4)

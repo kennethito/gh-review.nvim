@@ -133,6 +133,54 @@ h.run_test("Tree: <CR> on a file row opens that file", function()
   finish()
 end)
 
+h.run_test("Double-click does what <CR> does: opens a file row, folds a folder", function()
+  load(PATHS)
+  local bufnr = open_tree()
+  local win = vim.fn.bufwinid(bufnr)
+  local diff = require("gh_review.diff")
+  local opened
+  local original = diff.open
+  diff.open = function(path) opened = path end
+  vim.api.nvim_win_set_cursor(win, { row_matching(bufnr, "view%.lua"), 0 })
+  key(bufnr, "<2-LeftMouse>")
+  diff.open = original
+  h.assert_equal("lua/gh_review/stack/view.lua", opened)
+  local stack = row_matching(bufnr, "  stack/")
+  vim.api.nvim_win_set_cursor(win, { stack, 0 })
+  key(bufnr, "<2-LeftMouse>")
+  h.assert_equal(stack, vim.api.nvim_win_call(win, function() return vim.fn.foldclosed(stack) end), "folded")
+  finish()
+end)
+
+h.run_test("Double-click opens a file in the flat list; open_mouse = false unmaps it", function()
+  load(PATHS)
+  files.open()
+  local bufnr = state.get_files_bufnr()
+  local diff = require("gh_review.diff")
+  local opened
+  local original = diff.open
+  diff.open = function(path) opened = path end
+  vim.api.nvim_win_set_cursor(vim.fn.bufwinid(bufnr), { row_matching(bufnr, "zeta%.txt"), 0 })
+  key(bufnr, "<2-LeftMouse>")
+  diff.open = original
+  h.assert_equal("zeta.txt", opened)
+  finish()
+  -- The list's buffer outlives its window and keeps its mappings, so wipe it
+  -- to see what a fresh one gets under the new config.
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+
+  local saved = config.options
+  config.setup({ keymaps = { files = { open_mouse = false } } })
+  load(PATHS)
+  files.open()
+  bufnr = state.get_files_bufnr()
+  h.assert_equal("", vim.fn.maparg("<2-LeftMouse>", "n"), "not mapped")
+  h.assert_true(vim.fn.maparg("<CR>", "n") ~= "", "<CR> still mapped")
+  finish()
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  config.options = saved
+end)
+
 h.run_test("Tree: <Space> on a folder marks every file under it, then unmarks", function()
   load(PATHS)
   local bufnr = open_tree()

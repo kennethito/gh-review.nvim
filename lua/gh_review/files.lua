@@ -639,6 +639,9 @@ end
 -- because it is defined further down the module.
 local ACTIONS = {
   open          = { { "n", open_file_under_cursor,      "Open diff" } },
+  -- A second key for the same handler, since an action holds one key. The
+  -- first click of a double-click has already moved the cursor to the row.
+  open_mouse    = { { "n", open_file_under_cursor,      "Open diff (double-click)" } },
   toggle_viewed = { { "n", toggle_checked_under_cursor, "Toggle file reviewed" } },
   refresh       = { { "n", refresh_and_render,          "Refresh threads" } },
   toggle_files  = { { "n", function() M.close() end,    "Close files list" } },

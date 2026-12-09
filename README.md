@@ -105,6 +105,7 @@ require("gh_review").setup({
     },
     files = {
       open          = "<CR>",
+      open_mouse    = "<2-LeftMouse>",
       toggle_viewed = "<Space>",
       refresh       = "R",
       toggle_files  = "gf",
@@ -342,6 +343,7 @@ gF                      Jump to the file with LSP (checkout only)
 | Key       | Action                                     |
 |-----------|--------------------------------------------|
 | `<CR>`    | Open the file’s diff (`diff_view`: unified or side by side) |
+| double-click | Same as `<CR>` on that row (`open_mouse`)  |
 | `<Space>` | Toggle the file’s reviewed state (on a folder: every file under it) |
 | `R`       | Refresh review threads from GitHub (local scopes: re-read git and comments, which also happens on its own, see below; a commit review re-resolves its ref) |
 | `gf`      | Close the files list                       |
