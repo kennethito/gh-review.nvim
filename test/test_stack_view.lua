@@ -173,6 +173,45 @@ h.run_test("Double-click on a see-above row jumps like <CR>", function()
   h.assert_false(buf_lines()[now]:find("↪") ~= nil)
 end)
 
+-- Rows naming core.lua (with full rows, every frame of it shows its file),
+-- and how many of them end in ✓.
+local function core_rows()
+  local all, checked = 0, 0
+  for _, text in ipairs(buf_lines()) do
+    if text:find("core%.lua") then
+      all = all + 1
+      if text:find("  ✓$") then checked = checked + 1 end
+    end
+  end
+  return all, checked
+end
+
+h.run_test("v on a frame marks its file reviewed; every row of the file shows ✓", function()
+  cursor_on("^%+ [ │├└─]*app%.core%.fresh%([%w, ]*%)")
+  local path = "lua/app/core.lua"
+  h.assert_false(state.is_file_checked(path))
+  local all, checked = core_rows()
+  h.assert_true(all > 1, "core.lua has several rows")
+  h.assert_equal(0, checked)
+  press("v")
+  h.assert_true(state.is_file_checked(path))
+  all, checked = core_rows()
+  h.assert_equal(all, checked, "every row of the file")
+  h.assert_false(line_matching("app%.entry%.start%(.*✓") ~= nil, "other files' rows unmarked")
+  press("v")
+  h.assert_false(state.is_file_checked(path))
+  all, checked = core_rows()
+  h.assert_equal(0, checked, "unmarked again")
+end)
+
+h.run_test("v on a frame in an unchanged file changes nothing", function()
+  cursor_on("^  app%.entry%.start%([%w, ]*%)")
+  local before = buf_lines()
+  press("v")
+  h.assert_false(state.is_file_checked("lua/app/entry.lua"))
+  h.assert_equal(table.concat(before, "\n"), table.concat(buf_lines(), "\n"))
+end)
+
 h.run_test("]s steps through changed frames in stack order", function()
   local order = view.changed_order()
   h.assert_true(#order >= 4)

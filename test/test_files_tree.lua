@@ -51,7 +51,7 @@ end
 local function key(bufnr, lhs)
   vim.fn.win_gotoid(vim.fn.bufwinid(bufnr))
   for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
-    if (m.lhs == lhs or (lhs == "<Space>" and m.lhs == " ")) and m.callback then return m.callback() end
+    if m.lhs == lhs and m.callback then return m.callback() end
   end
   error("no mapping " .. lhs)
 end
@@ -181,7 +181,7 @@ h.run_test("Double-click opens a file in the flat list; open_mouse = false unmap
   config.options = saved
 end)
 
-h.run_test("Tree: <Space> on a folder marks every file under it, then unmarks", function()
+h.run_test("Tree: v on a folder marks every file under it, then unmarks", function()
   load(PATHS)
   local bufnr = open_tree()
   local api = require("gh_review.api")
@@ -193,7 +193,7 @@ h.run_test("Tree: <Space> on a folder marks every file under it, then unmarks", 
   end
   state.set_file_checked("lua/gh_review/files.lua", true)
   vim.api.nvim_win_set_cursor(vim.fn.bufwinid(bufnr), { row_matching(bufnr, "lua/gh_review/  %(3"), 0 })
-  key(bufnr, "<Space>")
+  key(bufnr, "v")
   h.assert_true(state.is_file_checked("lua/gh_review/stack/view.lua"))
   h.assert_true(state.is_file_checked("lua/gh_review/stack/build.lua"))
   h.assert_true(state.is_file_checked("lua/gh_review/files.lua"))
@@ -202,7 +202,7 @@ h.run_test("Tree: <Space> on a folder marks every file under it, then unmarks", 
   h.assert_match("^%[x%]", lines_of(bufnr)[row_matching(bufnr, "lua/gh_review/  %(3")])
   sent = {}
   vim.api.nvim_win_set_cursor(vim.fn.bufwinid(bufnr), { row_matching(bufnr, "lua/gh_review/  %(3"), 0 })
-  key(bufnr, "<Space>")
+  key(bufnr, "v")
   api.graphql = original
   h.assert_equal(3, #sent)
   h.assert_false(state.is_file_checked("lua/gh_review/stack/view.lua"))

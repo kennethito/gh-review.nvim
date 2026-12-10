@@ -82,7 +82,9 @@ M.defaults = {
     files = {
       open          = "<CR>",
       open_mouse    = "<2-LeftMouse>",  -- does what open does
-      toggle_viewed = "<Space>",
+      -- v for GitHub's "Viewed". Not <Space>, which is often the leader: a
+      -- buffer map on it delays every leader command in the list.
+      toggle_viewed = "v",
       refresh       = "R",
       toggle_files  = "gf",
       close         = "q",

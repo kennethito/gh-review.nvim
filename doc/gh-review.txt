@@ -507,9 +507,12 @@ Mappings:
 <2-LeftMouse>           Double-click: the same as <CR> on that row, in the
                         flat list, the folder tree and the stack view
                         (`open_mouse`).
-<Space>                 Toggle the reviewed state of the file under cursor.
+v                       Toggle the reviewed state of the file under cursor
+                        (GitHub's "Viewed").
                         On a folder row (tree layout): mark every file under
                         it reviewed, or unmark them all if all already are.
+                        In the stack view: the file of the row under the
+                        cursor, so all its frames (|gh-review-stack|).
                         In a local scope the mark remembers the file's
                         diff: when the diff changes (an agent edits the
                         file, or the base moves), the next refresh unticks
@@ -611,8 +614,7 @@ KEYMAPS ~
                                                           *gh-review-keymaps*
 
 A mapping is either a string, which remaps it, or `false`, which drops it.
-Dropping is how you free `K` for |K| / LSP hover, or `<Space>` for your
-leader key.
+Dropping is how you free `K` for |K| / LSP hover.
 
 A key may use `<leader>` and `<localleader>`, e.g. `comment = "<leader>rc"`.
 The help, the winbars and the hints show the key you press: `<Space>rc`
@@ -648,7 +650,7 @@ Defaults, by surface: >lua
     files = {
       open          = "<CR>",
       open_mouse    = "<2-LeftMouse>",
-      toggle_viewed = "<Space>",
+      toggle_viewed = "v",
       refresh       = "R",
       toggle_files  = "gf",
       close         = "q",
@@ -929,6 +931,11 @@ removed one on the base side of its diff, and one in an unchanged file (a
 caller on the way to the change) as the plain file at that line.  In the diff, `]s` and `[s` step
 through the changed functions in stack order, and the same marks show as
 virtual text (|gh-review-stack-opts| `notes`).
+
+v marks the file of the row under the cursor reviewed, or unmarks it,
+the same mark as in the file list: it covers the whole file, so every frame
+of it.  Each row of a reviewed file ends in ✓ (`GHReviewStackReviewed`).  On
+a row in a file outside the change it says so and does nothing.
 
 Compact rows (`C`, |gh-review-stack-opts| `compact`): each module shows as
 the shortest dotted suffix that no other module in the view ends with

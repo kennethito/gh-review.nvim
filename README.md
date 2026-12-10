@@ -106,7 +106,7 @@ require("gh_review").setup({
     files = {
       open          = "<CR>",
       open_mouse    = "<2-LeftMouse>",
-      toggle_viewed = "<Space>",
+      toggle_viewed = "v",
       refresh       = "R",
       toggle_files  = "gf",
       close         = "q",
@@ -147,7 +147,7 @@ Write only the keys you want to change:
 require("gh_review").setup({
   keymaps = {
     diff  = { preview = false },      -- keep K for LSP hover
-    files = { toggle_viewed = "v" },  -- keep <Space> for your leader
+    files = { toggle_viewed = "<Space>" },  -- if <Space> is not your leader
   },
   fold = { level = 99 },              -- diff folds, but open on arrival
 })
@@ -238,7 +238,7 @@ Review your own working tree, or an agent's changes, the same way: no PR and no 
 
 - In `branch`, `uncommitted` and `turn` the head pane is always the real file in the working tree, so LSP works there. Untracked files are included. (`commit` reads the head from git instead: see below.)
 - Comments are saved per branch in `.git/gh-review/<branch>.json` (inside the git directory, never the working tree). They show as pending (`CP`) until sent, and follow their lines when the file changes (marked outdated when the lines are gone). Comments on a commit are kept apart, see below.
-- Viewed marks (`<Space>`) are kept per scope and remember the diff they were made on. As on a GitHub PR, a file whose diff changes after you tick it (an agent edits it, or the base moves) is unticked on the next refresh and shows `[~]` until you tick it again; a change to another file leaves it ticked. A file changed and then changed back stays unticked. A commit's diff never changes, so its marks stay.
+- Viewed marks (`v`) are kept per scope and remember the diff they were made on. As on a GitHub PR, a file whose diff changes after you tick it (an agent edits it, or the base moves) is unticked on the next refresh and shows `[~]` until you tick it again; a change to another file leaves it ticked. A file changed and then changed back stays unticked. A commit's diff never changes, so its marks stay.
 - `:GHReviewSend` (or `S` in the files list, or `:GHReviewSubmit`) pastes the unsent comments into a running coding agent, unsubmitted, so you can add to it before pressing Enter. It tries, in order:
   1. **herdr**: an agent in the same herdr workspace (one in this repo first; you pick if there are several). An agent waiting at a permission prompt is skipped, since the prompt would swallow the paste.
   2. **[reviewr.nvim](https://github.com/paul-enz/reviewr.nvim)**, if installed: agents in Neovim terminals, tmux, Rex, or WezTerm.
@@ -301,6 +301,7 @@ Press `s` in the files list to see the change as call stacks instead of files: o
 - `⚠ N`: an entry point outside the change also reaches this function: existing callers of code the change modified. Only the frame where they cross in is marked.
 - `◆ key`: a string key written by one changed function and read by another, in another file (heuristic, from added lines only).
 - `<CR>` opens any function: changed code (and anything else in a changed file) as a diff at the function, a removed function on the base side, and a function in an unchanged file as the plain file at that line; `]s` / `[s` in the diff step through the changed functions in stack order, and `gS` jumps from the function under the cursor to its row in the stack view (building the view first if needed); `<Tab>` folds any frame with what it calls (the fold column shows `▾` open and `▸` folded, a folded frame keeps its line and adds `··· N frames`; every level folds, `zM`/`zr` collapse or open a level across all stacks, and folds survive redraws); the diff shows the same marks as virtual text.
+- `v` on a stack row marks its whole file reviewed (or unmarks it), as in the file list; every row of a reviewed file ends in `✓` (highlight `GHReviewStackReviewed`). A row in a file outside the change says so and does nothing.
 - The files list opens on the left when the editor is at least `files_auto_width` (160) columns wide as the review opens, otherwise at the bottom (`files_position = "auto"`; it does not move when the editor is resized). `files_position = "left"` or `"bottom"` fixes it. `P` moves it between the bottom and the left for the rest of the session.
 - After the change's own entry points come: changed functions with no callers found; other entry points into changed code, one row per place they cross in with the entries under it; compile-time module bodies; code reached only from tests.
 
@@ -344,7 +345,7 @@ gF                      Jump to the file with LSP (checkout only)
 |-----------|--------------------------------------------|
 | `<CR>`    | Open the file’s diff (`diff_view`: unified or side by side) |
 | double-click | Same as `<CR>` on that row (`open_mouse`)  |
-| `<Space>` | Toggle the file’s reviewed state (on a folder: every file under it) |
+| `v`       | Toggle the file’s reviewed state, GitHub’s “Viewed” (on a folder: every file under it; in the stack view: the row’s file, all its frames) |
 | `R`       | Refresh review threads from GitHub (local scopes: re-read git and comments, which also happens on its own, see below; a commit review re-resolves its ref) |
 | `gf`      | Close the files list                       |
 | `q`       | Close the files list                       |

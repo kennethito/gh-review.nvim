@@ -465,6 +465,14 @@ local function toggle_checked_under_cursor()
       if not state.is_file_checked(path) then all = false end
     end
     set_checked(paths, not all)
+  elseif item.row then
+    -- A stack row marks its whole file, so every row of that file follows.
+    local path = require("gh_review.stack.view").row_path(item.row)
+    if not path or not M.in_change(path) then
+      vim.api.nvim_echo({ { "Not a changed file", "WarningMsg" } }, false, {})
+      return
+    end
+    set_checked({ path }, not state.is_file_checked(path))
   end
 end
 

@@ -112,6 +112,8 @@ vim.api.nvim_set_hl(0, "GHReviewStackDynamic", { default = true, ctermfg = "Cyan
 vim.api.nvim_set_hl(0, "GHReviewStackData", { default = true, ctermfg = "Magenta", fg = "#bc8cff" })
 vim.api.nvim_set_hl(0, "GHReviewStackGuide", { default = true, link = "NonText" })
 vim.api.nvim_set_hl(0, "GHReviewStackShared", { default = true, ctermfg = "Red", fg = "#ff7b72", bold = true })
+-- The check after a stack row whose file is marked reviewed.
+vim.api.nvim_set_hl(0, "GHReviewStackReviewed", { default = true, link = "DiagnosticOk" })
 
 -- Colours derived from the colour scheme, recomputed when it changes.
 

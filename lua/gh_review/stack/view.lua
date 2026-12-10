@@ -167,6 +167,16 @@ local function data_keys(result)
   return by_node
 end
 
+-- The file a row belongs to: a frame's or entry's, a changed file's, a
+-- hunk's. Section rows have none.
+function M.row_path(row)
+  if not row then return nil end
+  if row.node then return row.node.path end
+  if row.file then return row.file.path end
+  if row.hunk then return row.hunk.path end
+  return nil
+end
+
 -- Header line two, the legend, then one line per row.
 -- Returns lines, items (one per line, nil for header lines), highlights.
 -- `given` ({ result, rows }) draws those instead of the review's build (tests).
@@ -290,6 +300,14 @@ function M.render(given)
       if edge_mark then mark(0, #edge_mark, "GHReviewStackDynamic") end
       guide(slot, guides[i])
       for _, s in ipairs(starts) do mark(s[1], s[2], s[3]) end
+    end
+    -- A reviewed file's rows end in a check, after everything else on the
+    -- row, so the mark slot and the label column stay where they are.
+    local path = M.row_path(row)
+    if path and state.is_file_checked(path) then
+      local start = #lines[#lines] + 2
+      lines[#lines] = lines[#lines] .. "  ✓"
+      mark(start, #lines[#lines], "GHReviewStackReviewed")
     end
   end
   return lines, items, hls

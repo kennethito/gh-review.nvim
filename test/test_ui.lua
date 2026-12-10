@@ -214,18 +214,18 @@ h.run_test("Files list: viewed state hydrated from viewerViewedState", function(
   files.close()
 end)
 
--- Invoke the buffer's <Space> mapping callback directly (avoids termcode
--- feedkeys issues in headless mode).
-local function press_space(bufnr)
+-- Invoke the buffer's toggle_viewed mapping (v) callback directly (avoids
+-- termcode feedkeys issues in headless mode).
+local function press_viewed(bufnr)
   local winid = vim.fn.bufwinid(bufnr)
   vim.fn.win_gotoid(winid)
   for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
-    if m.lhs == " " and m.callback then
+    if m.lhs == "v" and m.callback then
       m.callback()
       return
     end
   end
-  error("no <Space> mapping found on files buffer")
+  error("no v mapping found on files buffer")
 end
 
 -- Toggle the file on `row` via a stubbed api.graphql. With `response` the
@@ -242,7 +242,7 @@ local function toggle_file_row(row, response)
   end
   local bufnr = state.get_files_bufnr()
   vim.api.nvim_win_set_cursor(vim.fn.bufwinid(bufnr), { row, 0 })
-  press_space(bufnr)
+  press_viewed(bufnr)
   api.graphql = original
   return captured
 end
@@ -334,7 +334,7 @@ h.run_test("Files list: keymaps honour configuration", function()
   local stale = vim.fn.bufnr("gh-review://files")
   if stale ~= -1 then vim.cmd("silent! bwipeout! " .. stale) end
 
-  config.setup(h.classic({ keymaps = { files = { toggle_viewed = "v", refresh = false } } }))
+  config.setup(h.classic({ keymaps = { files = { toggle_viewed = "x", refresh = false } } }))
 
   state.reset()
   state.set_pr(fixtures.mock_pr_data())
@@ -349,8 +349,8 @@ h.run_test("Files list: keymaps honour configuration", function()
     return nil
   end
 
-  h.assert_true(mapped("n", "v") ~= nil, "toggle_viewed remapped to v")
-  h.assert_true(mapped("n", " ") == nil, "default <Space> no longer mapped")
+  h.assert_true(mapped("n", "x") ~= nil, "toggle_viewed remapped to x")
+  h.assert_true(mapped("n", "v") == nil, "default v no longer mapped")
   h.assert_true(mapped("n", "R") == nil, "refresh disabled")
   h.assert_true(mapped("n", "q") ~= nil, "untouched default still mapped")
 
