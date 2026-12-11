@@ -179,7 +179,9 @@ h.run_test("Unified: added lines are highlighted and removed lines drawn above t
     if d.virt_lines then
       for _, vl in ipairs(d.virt_lines) do
         local text = ""
-        for _, chunk in ipairs(vl) do text = text .. chunk[1] end
+        for _, chunk in ipairs(vl) do
+          if chunk[2] ~= "GHReviewUnifiedLineNr" then text = text .. chunk[1] end
+        end
         removed[#removed + 1] = { m[2] + 1, text }
       end
     end
@@ -292,6 +294,10 @@ h.run_test("gu switches to side by side and back, keeping the line", function()
   h.assert_equal(0, #marks(right), "unified drawing cleared")
   h.assert_equal(4, vim.api.nvim_win_get_cursor(vim.fn.bufwinid(right))[1])
   h.assert_match("inline:word", vim.o.diffopt, "side by side marks words")
+  for _, w in ipairs({ vim.fn.bufwinid(right), vim.fn.bufwinid(state.get_left_bufnr()) }) do
+    h.assert_true(vim.wo[w].number, "relative numbers (the default) in both panes")
+    h.assert_true(vim.wo[w].relativenumber)
+  end
   h.assert_false(vim.o.diffopt:find("inline:char") ~= nil)
 
   vim.fn.win_gotoid(vim.fn.bufwinid(right))
@@ -308,6 +314,91 @@ h.run_test("Closing the diff clears the drawing and wipes the hidden base buffer
   h.assert_equal(0, #marks(right))
   h.assert_equal(0, vim.fn.bufexists(left))
   h.assert_equal(user_diffopt, vim.o.diffopt, "the user's diffopt is back")
+end)
+
+-- The removed lines' virtual lines: { head line, number chunk or nil, text }.
+local function removed_lines(bufnr)
+  local out = {}
+  for _, m in ipairs(marks(bufnr)) do
+    for _, vl in ipairs(m[4].virt_lines or {}) do
+      local number, text = nil, ""
+      for _, chunk in ipairs(vl) do
+        if chunk[2] == "GHReviewUnifiedLineNr" then number = chunk[1] else text = text .. chunk[1] end
+      end
+      out[#out + 1] = { line = m[2] + 1, number = number, text = text, leftcol = m[4].virt_lines_leftcol }
+    end
+  end
+  return out
+end
+
+-- The window above the files list, which the diff takes over, with the
+-- number options it has before the review.
+local function own_window(number, relativenumber)
+  vim.fn.win_gotoid(vim.fn.bufwinid(state.get_files_bufnr()))
+  vim.cmd("wincmd k")
+  local own = vim.api.nvim_get_current_win()
+  vim.wo[own].number = number
+  vim.wo[own].relativenumber = relativenumber
+  return own
+end
+
+h.run_test("Unified: relative numbers by default; removed lines padded with blanks across the gutter", function()
+  local own = own_window(false, false)
+  diff.open("a.txt")
+  wait_unified()
+  local right = state.get_right_bufnr()
+  local rwin = vim.fn.bufwinid(right)
+  h.assert_equal(own, rwin, "the diff took over that window")
+  h.assert_true(vim.wo[rwin].number)
+  h.assert_true(vim.wo[rwin].relativenumber)
+
+  local removed = removed_lines(right)
+  h.assert_equal(2, #removed)
+  h.assert_equal("two", removed[1].text)
+  h.assert_true(removed[1].leftcol, "drawn from the window's left edge")
+  local textoff = vim.fn.getwininfo(rwin)[1].textoff
+  h.assert_equal(string.rep(" ", textoff), removed[1].number, "blanks fill the gutter, so the text lines up")
+
+  diff.close_diff()
+  h.assert_false(vim.wo[own].number, "number restored")
+  h.assert_false(vim.wo[own].relativenumber, "relativenumber restored")
+end)
+
+h.run_test("Unified: absolute numbers; removed lines carry their base numbers across the gutter", function()
+  config.setup({ turn = { watch = false }, diff_view = "unified", line_numbers = "absolute" })
+  local own = own_window(false, true)
+  diff.open("a.txt")
+  wait_unified()
+  local right = state.get_right_bufnr()
+  local rwin = vim.fn.bufwinid(right)
+  h.assert_true(vim.wo[rwin].number)
+  h.assert_false(vim.wo[rwin].relativenumber)
+
+  local removed = removed_lines(right)
+  h.assert_equal("two", removed[1].text)
+  h.assert_true(removed[1].leftcol)
+  local textoff = vim.fn.getwininfo(rwin)[1].textoff
+  h.assert_equal(textoff, #removed[1].number, "the number fills the gutter, so the text lines up")
+  h.assert_equal("2", vim.trim(removed[1].number), "base line 2")
+
+  diff.close_diff()
+  h.assert_false(vim.wo[own].number, "number restored")
+  h.assert_true(vim.wo[own].relativenumber, "relativenumber restored")
+  config.setup({ turn = { watch = false }, diff_view = "unified" })
+end)
+
+h.run_test("line_numbers = false: no numbers, removed lines where they always were", function()
+  config.setup({ turn = { watch = false }, diff_view = "unified", line_numbers = false })
+  diff.open("a.txt")
+  wait_unified()
+  local right = state.get_right_bufnr()
+  h.assert_false(vim.wo[vim.fn.bufwinid(right)].number)
+  local removed = removed_lines(right)
+  h.assert_equal(nil, removed[1].number)
+  h.assert_false(removed[1].leftcol)
+  h.assert_equal("two", removed[1].text)
+  diff.close_diff()
+  config.setup({ turn = { watch = false }, diff_view = "unified" })
 end)
 
 h.write_results("/tmp/gh_review_test_unified.txt")

@@ -71,6 +71,7 @@ require("gh_review").setup({
   diff_view = "unified",     -- or "split" (side by side)
   diff_inline = "word",      -- mark changed words in a line: "word", "char", or "off"
   diff_follow = true,        -- a jump (gd, gF, :e) to another changed file opens it as a diff
+  line_numbers = "relative", -- diff windows: "relative" (cursor line absolute, the rest relative), "absolute", or false
   reload_guard = true,       -- ask before :w undoes changes reloaded from disk (see "Staying current")
   files_position = "auto",   -- "left" when the editor is at least files_auto_width columns wide as a review opens, else "bottom"; or "left" / "bottom"
   files_auto_width = 160,
@@ -274,7 +275,7 @@ Review one commit, or a range of them, however far back: no PR, no checkout, and
 
 `gu` (in the diff or the files list) switches between unified and side-by-side, keeping the file and line. Unified is the default; `diff_view = "split"` makes side by side the default.
 
-The unified view is one window on the head file itself, so LSP, go-to-definition, and editing work as usual. Added and changed lines are highlighted (the changed characters too), removed lines are drawn above where they were (they are not part of the file), and unchanged stretches fold with three lines of context. `]c` / `[c` jump between changes. On added lines the cursor line uses `GHReviewUnifiedCursorLine` (by default your colour scheme's `DiffAdd` lifted towards the text colour), since the added-line background would otherwise hide it. `gc` on a line with removed lines above it asks whether to comment on that line or on the removed lines (the base side); base-side comments show on the head line their code maps to, marked `(base)`.
+The unified view is one window on the head file itself, so LSP, go-to-definition, and editing work as usual. Added and changed lines are highlighted (the changed characters too), removed lines are drawn above where they were (they are not part of the file; with `line_numbers = "absolute"` they show their base line number in the number column, in `GHReviewUnifiedLineNr`, linked to `LineNr`; with `"relative"` that column stays blank, since a base line number among distances from the cursor would read as one), and unchanged stretches fold with three lines of context. `]c` / `[c` jump between changes. On added lines the cursor line uses `GHReviewUnifiedCursorLine` (by default your colour scheme's `DiffAdd` lifted towards the text colour), since the added-line background would otherwise hide it. `gc` on a line with removed lines above it asks whether to comment on that line or on the removed lines (the base side); base-side comments show on the head line their code maps to, marked `(base)`.
 
 Inside a changed line, the changed **words** are marked in both views (`diff_inline = "word"`; `"char"` marks characters, `"off"` neither). Side by side this is Neovim's `diffopt` `inline:word` (Neovim 0.12+), set while a review diff is open and restored when it closes.
 

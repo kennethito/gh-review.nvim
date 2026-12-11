@@ -659,7 +659,7 @@ local ACTIONS = {
   scope_commit      = { { "n", function() require("gh_review").pick_commit() end, "Scope: pick a commit or range" } },
 }
 
-local function setup_diff_buffer(bufnr, name, path, content, real_file)
+local function setup_diff_buffer(bufnr, name, path, content, real_file, head)
   if real_file then
     -- Real file on disk: don't touch buftype or content
     vim.bo[bufnr].bufhidden = "hide"
@@ -687,20 +687,30 @@ local function setup_diff_buffer(bufnr, name, path, content, real_file)
 
   local winid = vim.fn.bufwinid(bufnr)
   if winid ~= -1 then
-    -- Real files keep their window after the diff closes, so remember the
-    -- options we override here and restore them in close_diff. Capture once,
-    -- before the first override, so we never save already-diffed values.
-    if real_file and state.get_saved_win_opts() == nil then
+    -- The head window outlives the diff (it is often one of your own), so
+    -- remember the options we override here and restore them in close_diff.
+    -- Capture once, before the first override, so we never save
+    -- already-diffed values. The base pane is a split of it that closes.
+    if head and state.get_saved_win_opts() == nil then
       state.set_saved_win_opts({
         winid = winid,
         foldmethod = vim.wo[winid].foldmethod,
         signcolumn = vim.wo[winid].signcolumn,
         number = vim.wo[winid].number,
+        relativenumber = vim.wo[winid].relativenumber,
       })
     end
     -- foldmethod is not set here: :diffthis forces it to "diff" anyway.
     vim.wo[winid].signcolumn = "yes"
-    vim.wo[winid].number = false
+    -- "relative" is hybrid (the cursor line absolute, the rest distances);
+    -- "absolute" names a line the same way in both panes.
+    local numbers = config.options.line_numbers
+    if numbers then
+      vim.wo[winid].number = true
+      vim.wo[winid].relativenumber = numbers == "relative"
+    else
+      vim.wo[winid].number = false
+    end
   end
 
   -- Mark buffer so the fold guard can identify it
@@ -814,7 +824,7 @@ local function show_diff(path, left_content, right_content, line, side)
   end
   state.set_right_bufnr(right_bufnr)
   right_winid = vim.api.nvim_get_current_win()
-  setup_diff_buffer(right_bufnr, right_name, path, right_content, state.is_local_checkout())
+  setup_diff_buffer(right_bufnr, right_name, path, right_content, state.is_local_checkout(), true)
   -- Drop what a unified view of this file left behind before redrawing.
   unified.clear(right_bufnr)
   if vim.wo.foldmethod == "manual" then vim.cmd("silent! normal! zE") end
@@ -935,6 +945,7 @@ function M.show_unified(path, left_bufnr, right_bufnr, line, side)
   vim.wo.wrap = true
   restore_inline()
   unified.inline = config.options.diff_inline
+  unified.line_numbers = config.options.line_numbers
   local base_lines = vim.api.nvim_buf_get_lines(left_bufnr, 0, -1, false)
   local hunks = unified.render(right_bufnr, base_lines)
   local count = vim.api.nvim_buf_line_count(right_bufnr)
@@ -1211,6 +1222,7 @@ function M.close_diff()
     if winid ~= -1 then
       vim.fn.win_gotoid(winid)
       vim.cmd("diffoff")
+      local wo = state.get_saved_win_opts()
       if not state.is_local_checkout() then
         vim.cmd("enew")
       else
@@ -1218,16 +1230,18 @@ function M.close_diff()
         -- macro recording / LSP hover. Walking ACTIONS keeps this in step with
         -- whatever setup_diff_buffer applied, including remapped keys.
         config.clear_keymaps(right, "diff", ACTIONS)
-        -- Restore the window options the diff overrode. :diffoff leaves
-        -- foldmethod as "diff" (we set it before :diffthis), and it never
-        -- touches signcolumn/number, so the real file would otherwise keep
-        -- diff folding, a forced signcolumn, and hidden line numbers.
-        local wo = state.get_saved_win_opts()
-        if wo and wo.winid == winid then
-          vim.wo[winid].foldmethod = wo.foldmethod
-          vim.wo[winid].signcolumn = wo.signcolumn
-          vim.wo[winid].number = wo.number
-        end
+      end
+      -- Restore the window options the diff overrode, for the real file and
+      -- for the empty buffer that replaces a scratch head alike: the window
+      -- is yours either way. :diffoff leaves foldmethod as "diff" (we set it
+      -- before :diffthis), and it never touches signcolumn or the numbers, so
+      -- the window would otherwise keep diff folding, a forced signcolumn,
+      -- and the diff's line numbers.
+      if wo and wo.winid == winid then
+        vim.wo[winid].foldmethod = wo.foldmethod
+        vim.wo[winid].signcolumn = wo.signcolumn
+        vim.wo[winid].number = wo.number
+        vim.wo[winid].relativenumber = wo.relativenumber
       end
     end
   end

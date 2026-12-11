@@ -14,6 +14,24 @@ M.cursor_ns = vim.api.nvim_create_namespace("gh_review_unified_cursor")
 -- Per buffer: the head rows (0-based) the unified view highlights as added.
 local added_rows = {}
 
+-- The diff windows' line numbers (config line_numbers): "relative",
+-- "absolute", or false.
+M.line_numbers = "relative"
+
+-- Per buffer: the base lines and the gutter width the removed lines were
+-- drawn for, to redraw them when the gutter changes width.
+local drawn = {}
+
+-- How wide the window's columns left of the text are (signs, numbers, folds,
+-- or a statuscolumn) when it shows line numbers, else nil.
+local function gutter(bufnr)
+  if not M.line_numbers then return nil end
+  local winid = vim.fn.bufwinid(bufnr)
+  if winid == -1 or not vim.wo[winid].number then return nil end
+  local info = vim.fn.getwininfo(winid)[1]
+  return info and info.textoff > 1 and info.textoff or nil
+end
+
 -- Lines of context kept unfolded around each hunk.
 M.CONTEXT = 3
 
@@ -152,6 +170,12 @@ function M.render(bufnr, base_lines)
   local hunks = M.hunks(base_lines, head_lines)
   local tabstop = vim.bo[bufnr].tabstop
   local head_count = #head_lines
+  -- With numbers on, a removed line starts at the window's left edge with a
+  -- field as wide as the whole gutter, so its text starts where the real
+  -- lines' text does. "absolute" puts the base number at the field's right
+  -- end, where the real lines' numbers end. "relative" leaves it blank: among
+  -- distances from the cursor, a base line number would read as one.
+  local width = gutter(bufnr)
 
   local added = {}
   for _, h in ipairs(hunks) do
@@ -164,7 +188,13 @@ function M.render(bufnr, base_lines)
       if i < pairs_count then
         old_ranges = (intraline(old, head_lines[b_start + i] or ""))
       end
-      removed[#removed + 1] = removed_chunks(old, old_ranges, tabstop)
+      local chunks = removed_chunks(old, old_ranges, tabstop)
+      if width then
+        local field = M.line_numbers == "absolute" and string.format("%" .. (width - 1) .. "d ", a_start + i)
+          or string.rep(" ", width)
+        table.insert(chunks, 1, { field, "GHReviewUnifiedLineNr" })
+      end
+      removed[#removed + 1] = chunks
     end
     for i = 0, b_count - 1 do
       local row = b_start + i - 1
@@ -179,11 +209,14 @@ function M.render(bufnr, base_lines)
     end
     if #removed > 0 and head_count > 0 then
       local line, below = M.anchor(h, head_count)
-      vim.api.nvim_buf_set_extmark(bufnr, M.ns, line - 1, 0, { virt_lines = removed, virt_lines_above = not below })
+      vim.api.nvim_buf_set_extmark(bufnr, M.ns, line - 1, 0, {
+        virt_lines = removed, virt_lines_above = not below, virt_lines_leftcol = width ~= nil,
+      })
     end
   end
   vim.b[bufnr].gh_review_unified_hunks = hunks
   added_rows[bufnr] = added
+  drawn[bufnr] = { base = base_lines, width = width }
   M.track_cursor(bufnr)
   return hunks
 end
@@ -195,6 +228,7 @@ function M.clear(bufnr)
     pcall(vim.api.nvim_del_augroup_by_name, "gh_review_unified_cursor_" .. bufnr)
     vim.b[bufnr].gh_review_unified_hunks = nil
     added_rows[bufnr] = nil
+    drawn[bufnr] = nil
   end
 end
 
@@ -218,7 +252,17 @@ function M.track_cursor(bufnr)
   vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "BufEnter" }, {
     group = group,
     buffer = bufnr,
-    callback = function() M.show_cursor(bufnr) end,
+    callback = function()
+      M.show_cursor(bufnr)
+      -- The gutter grew or shrank (a digit more lines, signs or numbers
+      -- toggled): redraw the removed lines so their text stays aligned.
+      local d = drawn[bufnr]
+      if d and gutter(bufnr) ~= d.width then
+        vim.schedule(function()
+          if drawn[bufnr] == d and vim.api.nvim_buf_is_valid(bufnr) then M.render(bufnr, d.base) end
+        end)
+      end
+    end,
   })
   M.show_cursor(bufnr)
 end

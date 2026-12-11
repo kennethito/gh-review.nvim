@@ -777,6 +777,14 @@ STACK AND LAYOUT ~
                                <C-o>) to another changed file opens it as a
                                diff at that line; to any other file ends the
                                diff and leaves the plain file.
+    line_numbers = "relative", line numbers in both panes and the unified
+                               window: "relative" sets 'number' and
+                               'relativenumber' (the cursor line absolute,
+                               the rest relative); "absolute" sets only
+                               'number', and removed lines in the unified
+                               view show their base numbers; false hides
+                               the numbers.  Your window's own settings come
+                               back when the diff closes.
     reload_guard = true,       ask before writing a reviewed file whose undo
                                has gone back past a reload from disk
                                (|gh-review-reload-guard|).
@@ -980,6 +988,15 @@ between changes.  On added lines the cursor line is drawn with
 `GHReviewUnifiedCursorLine` (default: DiffAdd lifted towards the text
 colour, recomputed on |ColorScheme|), since the added-line background would
 otherwise hide 'cursorline'.
+
+With `line_numbers = "absolute"`, each removed line shows its base line
+number in the number column (`GHReviewUnifiedLineNr`, linked to LineNr),
+drawn from the window's left edge across the whole gutter so its text
+starts where the real lines' text does.  The number sits at the right end
+of the gutter, which is the number column unless a 'foldcolumn' or a
+'statuscolumn' puts something after it.  With "relative" the gutter part of
+a removed line is blank (the text in the same place): among distances from
+the cursor, a base line number would read as one.
 
 The base file is loaded but not shown.  `gc` on a line with removed lines
 drawn above it asks whether to comment on the line or on the removed lines;

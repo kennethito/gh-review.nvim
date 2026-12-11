@@ -36,6 +36,11 @@ M.defaults = {
   -- Jumping from the head pane (gd, gF, :e) to another changed file opens it
   -- as a diff; to any other file ends the diff.
   diff_follow = true,
+  -- Line numbers in the diff windows (both panes, or the unified window):
+  -- "relative" (the cursor line absolute, the rest relative), "absolute"
+  -- (removed lines in the unified view then show their base numbers), or
+  -- false (none).
+  line_numbers = "relative",
   -- What to mark inside a changed line: "word", "char", or "off".
   diff_inline = "word",
   -- Ask before writing a reviewed file whose undo has gone back past a reload
@@ -329,8 +334,9 @@ function M.setup(opts)
   for key in pairs(opts) do
     if key ~= "fold" and key ~= "keymaps" and key ~= "turn" and key ~= "auto_refresh" and key ~= "commits" and key ~= "stack"
       and key ~= "files_position" and key ~= "files_view" and key ~= "files_size" and key ~= "diff_view" and key ~= "pr_drafts"
-      and key ~= "diff_inline" and key ~= "diff_follow" and key ~= "files_auto_width" and key ~= "reload_guard" then
-      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, reload_guard, files_position, files_auto_width, files_view, or files_size)", key))
+      and key ~= "diff_inline" and key ~= "diff_follow" and key ~= "files_auto_width" and key ~= "reload_guard"
+      and key ~= "line_numbers" then
+      warn(string.format("unknown option %q (expected fold, keymaps, turn, auto_refresh, commits, stack, diff_view, pr_drafts, reload_guard, line_numbers, files_position, files_auto_width, files_view, or files_size)", key))
       ok = false
     end
   end
@@ -345,6 +351,11 @@ function M.setup(opts)
   end
   if opts.reload_guard ~= nil and type(opts.reload_guard) ~= "boolean" then
     warn("reload_guard must be a boolean")
+    ok = false
+  end
+  if opts.line_numbers ~= nil and opts.line_numbers ~= "relative" and opts.line_numbers ~= "absolute"
+    and opts.line_numbers ~= false then
+    warn('line_numbers must be "relative", "absolute", or false')
     ok = false
   end
   if opts.pr_drafts ~= nil and type(opts.pr_drafts) ~= "boolean" then

@@ -350,11 +350,14 @@ h.run_test("close_diff restores real-file window options for local checkout", fu
   -- Genuine pre-diff options, then what setup_diff_buffer saved + then applied.
   vim.wo[rwin].foldmethod = "indent"
   vim.wo[rwin].signcolumn = "auto"
-  vim.wo[rwin].number = true
-  state.set_saved_win_opts({ winid = rwin, foldmethod = "indent", signcolumn = "auto", number = true })
+  vim.wo[rwin].number = false
+  vim.wo[rwin].relativenumber = true
+  state.set_saved_win_opts({ winid = rwin, foldmethod = "indent", signcolumn = "auto", number = false,
+    relativenumber = true })
   vim.wo[rwin].foldmethod = "diff"
   vim.wo[rwin].signcolumn = "yes"
-  vim.wo[rwin].number = false
+  vim.wo[rwin].number = true
+  vim.wo[rwin].relativenumber = false
 
   state.set_right_bufnr(rbuf)
   state.set_diff_path("gh_review_test_wo_restore.lua")
@@ -364,7 +367,8 @@ h.run_test("close_diff restores real-file window options for local checkout", fu
 
   h.assert_equal("indent", vim.wo[rwin].foldmethod, "foldmethod should be restored")
   h.assert_equal("auto", vim.wo[rwin].signcolumn, "signcolumn should be restored")
-  h.assert_true(vim.wo[rwin].number, "number should be restored")
+  h.assert_false(vim.wo[rwin].number, "number should be restored")
+  h.assert_true(vim.wo[rwin].relativenumber, "relativenumber should be restored")
   h.assert_true(state.get_saved_win_opts() == nil, "saved opts should be cleared")
 
   vim.fn.delete(tmpfile)

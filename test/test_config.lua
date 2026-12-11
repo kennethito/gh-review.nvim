@@ -60,6 +60,23 @@ h.run_test("Config: fold level is configurable", function()
   config.reset()
 end)
 
+h.run_test("Config: line_numbers defaults to relative and takes relative, absolute, or false", function()
+  config.reset()
+  h.assert_equal("relative", config.options.line_numbers)
+  config.setup({ line_numbers = "absolute" })
+  h.assert_equal("absolute", config.options.line_numbers)
+  config.setup({ line_numbers = false })
+  h.assert_false(config.options.line_numbers)
+  for _, bad in ipairs({ true, "yes" }) do
+    config.reset()
+    local msgs = capture_notify(function() config.setup({ line_numbers = bad }) end)
+    h.assert_true(#msgs > 0, "should warn for " .. tostring(bad))
+    h.assert_match('line_numbers must be "relative", "absolute", or false', msgs[1])
+    h.assert_equal("relative", config.options.line_numbers, "config unchanged")
+  end
+  config.reset()
+end)
+
 h.run_test("Config: unknown surface warns and leaves config unchanged", function()
   config.reset()
   local msgs = capture_notify(function()

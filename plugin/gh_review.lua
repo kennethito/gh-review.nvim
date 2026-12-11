@@ -101,6 +101,8 @@ vim.api.nvim_set_hl(0, "GHReviewBannerLocal", { default = true, link = "GHReview
 vim.api.nvim_set_hl(0, "GHReviewFilesDir", { default = true, link = "Directory" })
 -- The commit list's lines that the open commit review covers.
 vim.api.nvim_set_hl(0, "GHReviewCommitsCurrent", { default = true, link = "DiffChange" })
+-- A removed line's base line number in the unified view.
+vim.api.nvim_set_hl(0, "GHReviewUnifiedLineNr", { default = true, link = "LineNr" })
 -- Stack view
 vim.api.nvim_set_hl(0, "GHReviewStackNew", { default = true, ctermfg = "Green", fg = "#3fb950" })
 vim.api.nvim_set_hl(0, "GHReviewStackChanged", { default = true, ctermfg = "Yellow", fg = "#d29922" })
