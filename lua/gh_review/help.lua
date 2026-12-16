@@ -147,7 +147,7 @@ function M.open()
   local width = 0
   for _, l in ipairs(lines) do width = math.max(width, vim.fn.strdisplaywidth(l)) end
   width = math.min(width + 2, vim.o.columns - 4)
-  local height = math.min(#lines, vim.o.lines - 4)
+  local height = math.min(#lines, vim.o.lines - 4) -- grown below for wrapped lines
   open_win = vim.api.nvim_open_win(buf, true, {
     relative = "editor",
     width = width,
@@ -161,7 +161,22 @@ function M.open()
   })
 
   require("gh_review.win").no_folds(open_win)
-  vim.wo[open_win].wrap = false
+  -- Long descriptions wrap inside their own column, which 'formatlistpat' finds: the key, mark or
+  -- command, then its padding.
+  vim.bo[buf].formatlistpat = [[^  \%(:\S\+\s\+\|.\{-}\s\{2,}\)]]
+  vim.wo[open_win].wrap = true
+  vim.wo[open_win].linebreak = true
+  vim.wo[open_win].breakindent = true
+  vim.wo[open_win].breakindentopt = "list:-1"
+  local rows = math.min(vim.api.nvim_win_text_height(open_win, {}).all, vim.o.lines - 4)
+  if rows > height then
+    vim.api.nvim_win_set_config(open_win, {
+      relative = "editor",
+      height = rows,
+      row = math.floor((vim.o.lines - rows) / 2) - 1,
+      col = math.floor((vim.o.columns - width) / 2),
+    })
+  end
   vim.wo[open_win].cursorline = true
 
   local ns = vim.api.nvim_create_namespace("gh_review_help")
