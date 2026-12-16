@@ -154,6 +154,8 @@ require("gh_review").setup({
 })
 ```
 
+Any action takes a string, a list of strings (every key is mapped, e.g. `to_stack = { "gS", "<leader>rvs" }` in `diff`), or `false`. The help lists all of an action's keys; a winbar or hint with room for one shows the first.
+
 Keys may use `<leader>` and `<localleader>` (e.g. `comment = "<leader>rc"`). The help, the winbars and the hints show them as the key you press: `<Space>rc` when `mapleader` is a space, `\rc` when it is unset.
 
 ### Keymaps

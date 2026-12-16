@@ -30,8 +30,9 @@ local function reply_separator()
   local submit_label = require("gh_review.pr_drafts").enabled() and "save draft" or "submit"
   for _, pair in ipairs({ { km.submit, submit_label }, { km.resolve, "resolve" },
                           { km.close_insert, "cancel" } }) do
-    if type(pair[1]) == "string" then
-      hints[#hints + 1] = string.format("%s to %s", key_hint(pair[1]), pair[2])
+    local lhs = config.first_key(pair[1])
+    if lhs then
+      hints[#hints + 1] = string.format("%s to %s", key_hint(lhs), pair[2])
     end
   end
   local help = require("gh_review.help").hint("thread")
@@ -95,9 +96,9 @@ local function set_banner(bufnr)
   vim.b[bufnr].gh_review_banner = text
   vim.b[bufnr].gh_review_banner_hl = hl
   if winid == -1 then return end
-  local key = config.options.keymaps.thread.toggle_agent
+  local key = config.first_key(config.options.keymaps.thread.toggle_agent)
   local hint = ""
-  if switchable and type(key) == "string" then
+  if switchable and key then
     hint = string.format(" %%#Comment#(%s to switch)%%*", (config.key_label(key):gsub("%%", "%%%%")))
   end
   vim.wo[winid].winbar = string.format("%%#%s# %s %%*", hl, text:gsub("%%", "%%%%")) .. hint

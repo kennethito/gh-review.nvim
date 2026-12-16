@@ -145,8 +145,8 @@ end
 local function winbar()
   local keys = config.options.keymaps.commits
   local parts = {}
-  if type(keys.open) == "string" then
-    local open = config.key_label(keys.open)
+  if config.first_key(keys.open) then
+    local open = config.key_label(config.first_key(keys.open))
     parts[#parts + 1] = open .. " review · V" .. open .. " range"
   end
   local text = "Commits on " .. local_git.branch(list.root)

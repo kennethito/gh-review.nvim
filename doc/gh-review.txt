@@ -613,8 +613,10 @@ loudly rather than half-applying.
 KEYMAPS ~
                                                           *gh-review-keymaps*
 
-A mapping is either a string, which remaps it, or `false`, which drops it.
-Dropping is how you free `K` for |K| / LSP hover.
+A mapping is a string, which remaps it, a list of strings, which maps every
+one of them (`diff = { to_stack = { "gS", "<leader>rvs" } }`), or `false`,
+which drops it.  Dropping is how you free `K` for |K| / LSP hover.  The help
+lists all of an action's keys; a winbar or hint shows the first.
 
 A key may use `<leader>` and `<localleader>`, e.g. `comment = "<leader>rc"`.
 The help, the winbars and the hints show the key you press: `<Space>rc`

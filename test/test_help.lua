@@ -160,4 +160,17 @@ h.run_test("Leader keys show as the key they stand for, in the help and hints", 
   config.setup({ keymaps = { files = { toggle_stack = "X" }, diff = { preview = false } } })
 end)
 
+h.run_test("An action with a list of keys shows all of them; one-key hints use the first", function()
+  config.setup({ keymaps = { diff = { to_stack = { "gS", "<leader>rvs" }, help = { "g?", "<F1>" } },
+    files = { toggle_stack = { "X", "Y" } } } })
+  local saved_leader = vim.g.mapleader
+  vim.g.mapleader = " "
+  local text = table.concat(help.lines(), "\n")
+  h.assert_match("\n  gS <Space>rvs%s+", text, "both keys of to_stack")
+  h.assert_equal("g? help", help.hint("diff"), "the first key")
+  h.assert_match("X stack view", files.key_hint())
+  vim.g.mapleader = saved_leader
+  config.setup({ keymaps = { files = { toggle_stack = "X" }, diff = { preview = false } } })
+end)
+
 h.write_results("/tmp/gh_review_test_help.txt")

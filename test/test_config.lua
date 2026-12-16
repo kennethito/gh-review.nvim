@@ -235,6 +235,52 @@ h.run_test("Keymaps: clear removes exactly what apply set", function()
   config.reset()
 end)
 
+h.run_test("Keymaps: a list of keys binds every key, and clear removes every key", function()
+  config.reset()
+  local calls = 0
+  local actions = { to_stack = { { "n", function() calls = calls + 1 end, "Show in stack view" } } }
+  local bufnr = scratch()
+  config.setup({ keymaps = { diff = { to_stack = { "gS", "<leader>rvs" } } } })
+  h.assert_equal(vim.inspect({ "gS", "<leader>rvs" }), vim.inspect(config.options.keymaps.diff.to_stack))
+  config.apply_keymaps(bufnr, "diff", actions)
+  local first = mapped(bufnr, "n", "gS")
+  local second
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+    if m.desc == "Show in stack view" and m.lhs ~= "gS" then second = m end
+  end
+  h.assert_true(first ~= nil, "gS bound")
+  h.assert_true(second ~= nil, "<leader>rvs bound")
+  first.callback()
+  second.callback()
+  h.assert_equal(2, calls, "both run the action")
+
+  config.clear_keymaps(bufnr, "diff", actions)
+  local left = 0
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+    if m.desc == "Show in stack view" then left = left + 1 end
+  end
+  h.assert_equal(0, left, "every key cleared")
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  config.reset()
+end)
+
+h.run_test("Config: an invalid list of keys warns and leaves config unchanged", function()
+  for _, bad in ipairs({ {}, { "gS", 1 }, { "gS", false }, { lhs = "gS" } }) do
+    config.reset()
+    local msgs = capture_notify(function()
+      config.setup({ keymaps = { diff = { to_stack = bad } } })
+    end)
+    h.assert_true(#msgs > 0, "should warn for " .. vim.inspect(bad))
+    h.assert_match("must be a string, a non%-empty list of strings, or false", msgs[1])
+    h.assert_equal("gS", config.options.keymaps.diff.to_stack, "config unchanged")
+  end
+  config.reset()
+  local msgs = capture_notify(function() config.setup({ keymaps = { diff = { to_stack = { "gS", "gS" } } } }) end)
+  h.assert_equal(0, #msgs, "duplicates are accepted")
+  config.reset()
+end)
+
 h.run_test("Keymaps: clear on a buffer with nothing applied does not error", function()
   config.reset()
   local actions = { thread_open = { { "n", function() end, "Open review thread" } } }

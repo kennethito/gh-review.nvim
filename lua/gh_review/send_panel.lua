@@ -309,8 +309,8 @@ function M.edit(title, body, on_save)
     end,
   })
   vim.keymap.set("n", "q", leave, { buffer = buf, nowait = true, silent = true })
-  local submit = require("gh_review.config").options.keymaps.thread.submit
-  if type(submit) == "string" then
+  local config = require("gh_review.config")
+  for _, submit in ipairs(config.keys(config.options.keymaps.thread.submit)) do
     vim.keymap.set({ "n", "i" }, submit, "<Cmd>write<CR>", { buffer = buf, silent = true })
   end
 end

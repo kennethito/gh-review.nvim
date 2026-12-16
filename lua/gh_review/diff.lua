@@ -1124,8 +1124,8 @@ end
 
 -- The goto_file key as configured, for its messages.
 local function goto_file_key()
-  local lhs = config.options.keymaps.diff.goto_file
-  return type(lhs) == "string" and config.key_label(lhs) or "Go to file"
+  local lhs = config.first_key(config.options.keymaps.diff.goto_file)
+  return lhs and config.key_label(lhs) or "Go to file"
 end
 
 function M.goto_file()

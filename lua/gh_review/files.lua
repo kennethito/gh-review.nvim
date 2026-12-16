@@ -277,12 +277,17 @@ function M.key_hint()
   local parts = {}
   local help = require("gh_review.help").hint("files")
   if help then parts[#parts + 1] = help end
-  if type(keys.toggle_stack) == "string" then
-    parts[#parts + 1] = config.key_label(keys.toggle_stack) .. (mode == "stack" and " file list" or " stack view")
+  -- One key per action here: the first, when an action has several.
+  local function key(action)
+    local lhs = config.first_key(keys[action])
+    return lhs and config.key_label(lhs)
+  end
+  if key("toggle_stack") then
+    parts[#parts + 1] = key("toggle_stack") .. (mode == "stack" and " file list" or " stack view")
   end
   if mode == "stack" then
-    if type(keys.toggle_params) == "string" then parts[#parts + 1] = config.key_label(keys.toggle_params) .. " params" end
-    if type(keys.toggle_compact) == "string" then parts[#parts + 1] = config.key_label(keys.toggle_compact) .. " compact" end
+    if key("toggle_params") then parts[#parts + 1] = key("toggle_params") .. " params" end
+    if key("toggle_compact") then parts[#parts + 1] = key("toggle_compact") .. " compact" end
   end
   return table.concat(parts, " · ")
 end

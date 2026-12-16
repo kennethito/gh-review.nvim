@@ -162,8 +162,9 @@ local function validate_keymaps(keymaps)
         if known[action] == nil then
           warn(string.format("unknown keymap action %q for surface %q", action, surface))
           ok = false
-        elseif type(lhs) ~= "string" and lhs ~= false then
-          warn(string.format("keymaps.%s.%s must be a string or false", surface, action))
+        elseif not M.valid_keys(lhs) then
+          warn(string.format("keymaps.%s.%s must be a string, a non-empty list of strings, or false",
+            surface, action))
           ok = false
         end
       end
@@ -418,15 +419,36 @@ function M.key_label(lhs)
   return label
 end
 
+-- A configured action: one key, a list of keys, or false.
+function M.valid_keys(value)
+  if type(value) == "string" or value == false then return true end
+  if type(value) ~= "table" or #value == 0 or not vim.islist(value) then return false end
+  for _, key in ipairs(value) do
+    if type(key) ~= "string" then return false end
+  end
+  return true
+end
+
+-- Every key of a configured action, as a list (empty when it is disabled).
+function M.keys(value)
+  if type(value) == "string" then return { value } end
+  if type(value) == "table" then return value end
+  return {}
+end
+
+-- The key to show where there is room for one (winbars, hints): the first.
+function M.first_key(value)
+  return M.keys(value)[1]
+end
+
 -- Apply a module's ACTIONS declaration to a buffer using the configured keys.
 -- `actions` maps an action name to a list of { mode, handler, desc } triples;
 -- one action may own several mappings across modes with distinct handlers.
--- Actions configured as `false` are skipped.
+-- An action configured with a list of keys gets every one; `false` is skipped.
 function M.apply_keymaps(bufnr, surface, actions)
   local configured = M.options.keymaps[surface]
   for action, bindings in pairs(actions) do
-    local lhs = configured[action]
-    if type(lhs) == "string" then
+    for _, lhs in ipairs(M.keys(configured[action])) do
       for _, binding in ipairs(bindings) do
         local mode, handler, desc = binding[1], binding[2], binding[3]
         vim.keymap.set(mode, lhs, handler, { buffer = bufnr, silent = true, desc = desc })
@@ -440,8 +462,7 @@ end
 function M.clear_keymaps(bufnr, surface, actions)
   local configured = M.options.keymaps[surface]
   for action, bindings in pairs(actions) do
-    local lhs = configured[action]
-    if type(lhs) == "string" then
+    for _, lhs in ipairs(M.keys(configured[action])) do
       for _, binding in ipairs(bindings) do
         pcall(vim.keymap.del, binding[1], lhs, { buffer = bufnr })
       end

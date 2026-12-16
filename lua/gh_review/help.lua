@@ -21,15 +21,16 @@ local function surface_lines(surface, title, module)
   local configured = config.options.keymaps[surface]
   local entries = {}
   for action, bindings in pairs(actions) do
-    local lhs = configured[action]
-    if type(lhs) == "string" then
+    local keys = config.keys(configured[action])
+    if #keys > 0 then
       local modes, desc = {}, nil
       for _, binding in ipairs(bindings) do
         desc = desc or binding[3]
         if MODE_NAMES[binding[1]] then modes[#modes + 1] = MODE_NAMES[binding[1]] end
       end
       if #modes > 0 then desc = string.format("%s (also %s)", desc, table.concat(modes, ", ")) end
-      entries[#entries + 1] = { config.key_label(lhs), desc }
+      local labels = vim.tbl_map(config.key_label, keys)
+      entries[#entries + 1] = { table.concat(labels, " "), desc }
     end
   end
   table.sort(entries, function(a, b) return a[2] < b[2] end)
@@ -98,10 +99,10 @@ function M.lines()
 end
 
 -- "g? help" for a surface, from its configured key; nil when that key is
--- disabled (a non-string value), so there is nothing to point at.
+-- disabled, so there is nothing to point at. Of several keys, the first.
 function M.hint(surface)
-  local lhs = config.options.keymaps[surface].help
-  if type(lhs) ~= "string" then return nil end
+  local lhs = config.first_key(config.options.keymaps[surface].help)
+  if not lhs then return nil end
   return config.key_label(lhs) .. " help"
 end
 
