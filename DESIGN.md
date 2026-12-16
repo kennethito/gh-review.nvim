@@ -519,7 +519,8 @@ commands go through `agent.run()` so tests can stub them.
 ### Last-turn baseline (`turn.lua`)
 
 Mirrors herdr-reviewr. A timer polls `herdr agent list` every second, folds the statuses of agents
-whose `cwd` resolves to this worktree (any `working` → working; all `idle`/`done` → resting; else
+whose `cwd` resolves to this worktree, plus agents in the herdr panes listed in
+`$GH_REVIEW_TURN_PANES` whatever their `cwd` (any `working` → working; all `idle`/`done` → resting; else
 hold), and on the resting → working edge commits a snapshot to `refs/worktree/gh-review/turn-base`.
 The working → resting edge refreshes an open turn review. herdr subscribes status events per pane, so
 following agents as they come and go would need resubscribing; polling keeps this simple. Without

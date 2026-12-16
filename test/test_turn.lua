@@ -78,6 +78,29 @@ h.run_test("Member statuses: agents whose cwd is inside this worktree", function
   h.assert_equal(nil, turn.member_statuses("not json", dir))
 end)
 
+h.run_test("Member statuses: agents in a pane from GH_REVIEW_TURN_PANES, whatever their cwd", function()
+  local other = vim.fn.resolve(vim.fn.tempname())
+  vim.fn.mkdir(other, "p")
+  local list = vim.json.encode({ result = { agents = {
+    { agent = "claude", cwd = other, pane_id = "w13:p1", agent_status = "working" },
+    { agent = "codex", cwd = other, pane_id = "w9:p2", agent_status = "idle" },
+    { agent = "claude", cwd = dir, pane_id = "w7:p1", agent_status = "done" },
+    { agent = "claude", pane_id = "w8:p1", agent_status = "blocked" },
+    { pane_id = "w13:p1", agent_status = "unknown" },
+  } } })
+
+  vim.env.GH_REVIEW_TURN_PANES = nil
+  h.assert_equal(vim.inspect({ "done" }), vim.inspect(turn.member_statuses(list, dir)), "unset: the cwd rule only")
+
+  vim.env.GH_REVIEW_TURN_PANES = " w13:p1, ,w7:p1,w8:p1 "
+  local ok, statuses = pcall(turn.member_statuses, list, dir)
+  vim.env.GH_REVIEW_TURN_PANES = nil
+  h.assert_true(ok, statuses)
+  -- w13:p1 counts by pane, w7:p1 once though it matches both rules, w8:p1
+  -- without a cwd; w9:p2 is neither listed nor in the worktree.
+  h.assert_equal(vim.inspect({ "working", "done", "blocked" }), vim.inspect(statuses))
+end)
+
 h.run_test("Watcher marks the baseline when a turn starts and reports its end", function()
   local replies = {}
   turn.run = function(_, callback)

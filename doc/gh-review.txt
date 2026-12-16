@@ -897,9 +897,13 @@ LAST TURN ~
 
 Inside herdr, the plugin polls `herdr agent list` while Neovim runs.  When
 the agents in this worktree go from idle to working, it snapshots the working
-tree to `refs/worktree/gh-review/turn-base`.  Without herdr, the baseline is
-the newest of that ref, herdr-reviewr's `refs/worktree/reviewr/turn-base`,
-reviewr.nvim's `refs/reviewr/<worktree>/turn`, or a |:GHReviewTurn| mark.
+tree to `refs/worktree/gh-review/turn-base`.  An agent is in this worktree
+when its cwd is, or when its herdr pane id is listed in the environment
+variable `GH_REVIEW_TURN_PANES` (comma-separated, e.g. `w13:p1`): set it when
+Neovim reviews a repository the agent edits from another directory.  Without
+herdr, the baseline is the newest of that ref, herdr-reviewr's
+`refs/worktree/reviewr/turn-base`, reviewr.nvim's
+`refs/reviewr/<worktree>/turn`, or a |:GHReviewTurn| mark.
 
 ==============================================================================
 13. Stack View                                             *gh-review-stack*

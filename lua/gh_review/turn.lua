@@ -104,16 +104,32 @@ local function toplevel(cwd)
   return toplevels[cwd]
 end
 
--- Statuses of the agents working in `root`, from `herdr agent list` output.
+-- herdr pane ids named in $GH_REVIEW_TURN_PANES (comma-separated), as a set.
+-- Their agents count for this worktree whatever their cwd: an agent working
+-- from another repository can still be editing this one (e.g. its plan files).
+-- Read on each poll, so a change made inside Neovim applies at once.
+function M.turn_panes()
+  local panes = {}
+  for _, pane in ipairs(vim.split(vim.env.GH_REVIEW_TURN_PANES or "", ",", { trimempty = true })) do
+    pane = vim.trim(pane)
+    if pane ~= "" then panes[pane] = true end
+  end
+  return panes
+end
+
+-- Statuses of the agents working in `root`, from `herdr agent list` output:
+-- those whose cwd is inside `root`, and those in a pane from M.turn_panes().
 function M.member_statuses(json_text, root)
   local ok, decoded = pcall(vim.json.decode, json_text)
   if not ok or type(decoded) ~= "table" then return nil end
   local agents = ((decoded.result or {}).agents) or {}
+  local panes = M.turn_panes()
   local statuses = {}
   for _, agent in ipairs(agents) do
     local cwd = agent.cwd
-    if type(agent.agent) == "string" and type(cwd) == "string" and cwd:sub(1, 1) == "/"
-      and toplevel(cwd) == root then
+    local in_root = type(cwd) == "string" and cwd:sub(1, 1) == "/" and toplevel(cwd) == root
+    local in_listed_pane = type(agent.pane_id) == "string" and panes[agent.pane_id] == true
+    if type(agent.agent) == "string" and (in_root or in_listed_pane) then
       statuses[#statuses + 1] = agent.agent_status
     end
   end
